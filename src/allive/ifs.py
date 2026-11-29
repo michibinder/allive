@@ -28,11 +28,11 @@ BASE_STAMP_FORMAT = "%y%m%d%H"
 def mars_area(track):
     """N/W/S/E MARS area around the track, widened by AREA_MARGIN_DEG and rounded outward to
     AREA_ROUND_DEG."""
-    north = np.ceil((track["lat"].max() + AREA_MARGIN_DEG) / AREA_ROUND_DEG) * AREA_ROUND_DEG
-    south = np.floor((track["lat"].min() - AREA_MARGIN_DEG) / AREA_ROUND_DEG) * AREA_ROUND_DEG
-    east = np.ceil((track["lon"].max() + AREA_MARGIN_DEG) / AREA_ROUND_DEG) * AREA_ROUND_DEG
-    west = np.floor((track["lon"].min() - AREA_MARGIN_DEG) / AREA_ROUND_DEG) * AREA_ROUND_DEG
-    return "/".join(f"{v:g}" for v in (north, west, south, east))
+    lat, lon = track["lat"], track["lon"]
+    margin, step = AREA_MARGIN_DEG, AREA_ROUND_DEG
+    south, north = mars.round_outward(lat.min() - margin, lat.max() + margin, step)
+    west, east = mars.round_outward(lon.min() - margin, lon.max() + margin, step)
+    return mars.area_text(north, west, south, east)
 
 
 def forecast_steps(first, last):

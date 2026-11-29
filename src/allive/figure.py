@@ -1,5 +1,4 @@
 import functools
-import os
 import string
 
 import numpy as np
@@ -14,7 +13,7 @@ from matplotlib.colors import BoundaryNorm, ListedColormap, Normalize
 from matplotlib.transforms import Affine2D, Bbox, IdentityTransform, offset_copy
 from scipy.optimize import isotonic_regression
 
-from allive import style
+from allive import paths, style
 from allive.filters import TP_FILTERS
 from allive.utc import time_clusters, utc_datetime
 
@@ -37,6 +36,7 @@ SEE_THROUGH_ALPHA = 0.5
 WIND_TICK_MULTIPLES = (1, 2, 4, 5)
 WIND_MAX_TICKS = 3
 DPI = 150
+LAYOUT_TOLERANCE = 1e-4
 NO_DATA_NOTE = "no valid data yet"
 SOURCE_COLORS = {"IFS": "#009E73", "ALIMA": "#E31A1C"}
 WIND_PROFILE_COLORS = (SOURCE_COLORS["ALIMA"], "#0072B2", "#E69F00", "#7B3FA0", "#56B4E9", "0.3")
@@ -388,9 +388,15 @@ def see_through_labels(ax, renderer):
             patch.set_facecolor((1.0, 1.0, 1.0, SEE_THROUGH_ALPHA))
 
 
-def freeze_layout(fig):
-    """Lay the figure out, keep that layout and return the renderer."""
-    fig.draw_without_rendering()
+def freeze_layout(fig, passes=1):
+    """Lay the figure out (repeated up to passes times until no axes moves by more than LAYOUT_TOLERANCE),
+    keep that layout and return the renderer."""
+    for _ in range(passes):
+        before = np.array([ax.get_position().bounds for ax in fig.axes])
+        fig.draw_without_rendering()
+        after = np.array([ax.get_position().bounds for ax in fig.axes])
+        if np.allclose(after, before, rtol=0.0, atol=LAYOUT_TOLERANCE):
+            break
     fig.set_layout_engine("none")
     return fig.canvas.get_renderer()
 
@@ -439,6 +445,12 @@ def place_adiabat_label(text, spot):
     text.set_transform(offset_copy(ax.transData, fig=ax.figure, x=dx, y=dy, units="points"))
 
 
+def fits(box, frame, others):
+    """True if the box lies inside the frame and overlaps none of the other boxes."""
+    return (frame.x0 <= box.x0 and box.x1 <= frame.x1 and frame.y0 <= box.y0 and box.y1 <= frame.y1
+            and not any(box.overlaps(other) for other in others))
+
+
 def adiabat_crossings(text, lines, renderer):
     """Lines across the rotated label box and across it padded, as a tuple; None when the label is not
     inside its axes or reaches another text of the axes."""
@@ -446,8 +458,7 @@ def adiabat_crossings(text, lines, renderer):
     frame = text.axes.bbox
     others = [text_box(o, renderer) for o in [*text.axes.texts, *text.axes.get_xticklabels()]
               if o is not text and o.get_visible() and o.get_text()]
-    if (box.x0 < frame.x0 or box.x1 > frame.x1 or box.y0 < frame.y0 or box.y1 > frame.y1
-            or any(box.overlaps(other) for other in others)):
+    if not fits(box, frame, others):
         return None
     angle = text.get_rotation()
     x, y = text.get_transform().transform(text.get_position())
@@ -596,8 +607,8 @@ def draw_waypoints(ax, waypoints, view):
 
 def add_colorbar(cax, spec):
     """Vertical colorbar of a curtain row in the axes beside its profile panel, also without data."""
-    cb = cax.figure.colorbar(ScalarMappable(colour_norm(spec), spec["cmap"]), cax=cax,
-                             extend="both")
+    cb = cax.figure.colorbar(ScalarMappable(colour_norm(spec), spec["cmap"]), cax=cax, extend="both",
+                             format=spec.get("cbar_format"))
     cb.set_label(spec["cbar"])
     cb.set_ticks(spec.get("cbar_ticks", step_ticks(*spec["clim"], spec["step"])))
 
@@ -733,12 +744,17 @@ def draw_rows(fig, layers, view, wind):
     return top, wind_rows, waypoint_texts, adiabats
 
 
+def save_atomic(fig, out):
+    """Save the figure to out through a temporary file in the same folder, replaced in one step."""
+    with paths.atomic_target(out) as tmp:
+        fig.savefig(tmp, dpi=DPI, facecolor="w")
+
+
 def render(layers, view, notes, out):
     """Draw one row per quantity, the notes and the track sketch and save the figure atomically to out."""
     with plt.style.context(style.STYLE_SHEET):
         fig = plt.figure(layout="constrained", figsize=(FIGURE_WIDTH_IN, PANEL_HEIGHT_IN * len(layers)),
                          dpi=DPI)
-        tmp = out.with_name(f"{out.stem}.{os.getpid()}.tmp.png")
         try:
             wind = wind_layout(layers, view)
             top, wind_rows, waypoint_texts, adiabats = draw_rows(fig, layers, view, wind)
@@ -757,12 +773,9 @@ def render(layers, view, notes, out):
             arrange_adiabat_labels(adiabats, renderer)
             if corner:
                 fill_corner(fig, corner, notes, view, renderer)
-            out.parent.mkdir(parents=True, exist_ok=True)
-            fig.savefig(tmp, dpi=DPI, facecolor="w")
-            os.replace(tmp, out)
+            save_atomic(fig, out)
         finally:
             plt.close(fig)
-            tmp.unlink(missing_ok=True)
         return out
 
 

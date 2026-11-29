@@ -1,4 +1,5 @@
 import os
+from contextlib import contextmanager
 from pathlib import Path
 
 DATA_ENV = "ALLIVE_DATA"
@@ -27,3 +28,17 @@ def archive_dir():
 def ifs_dir():
     """Directory of the IFS downloads."""
     return data_dir() / "ifs"
+
+
+@contextmanager
+def atomic_target(out, keep_suffix=True):
+    """Temporary path beside out, ending in out's suffix if keep_suffix, that replaces out in one step
+    when the block succeeds."""
+    pid = os.getpid()
+    tmp = out.with_name(f"{out.stem}.{pid}.tmp{out.suffix}" if keep_suffix else f"{out.name}.{pid}.tmp")
+    try:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        yield tmp
+        os.replace(tmp, out)
+    finally:
+        tmp.unlink(missing_ok=True)

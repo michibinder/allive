@@ -29,10 +29,15 @@ def add_panel_label(ax, label, pad_pt=PANEL_LABEL_PAD_PT):
                        bbox=LABEL_BOX_CIRCLE, zorder=6)
 
 
-def add_corner_label(ax, text, x=XLBL, y=YPP, weight="bold"):
-    """Round-box descriptive label anchored top-left at axes fraction (x, y) of an axes."""
-    ax.text(x, y, text, transform=ax.transAxes, ha="left", va="top",
-            weight=weight, bbox=LABEL_BOX_ROUND, zorder=6)
+def add_corner_label(ax, text, x=XLBL, y=YPP, weight="bold", inset_pt=None):
+    """Round-box label at axes fraction (x, y), boxed toward the nearest axes corner, its box edge inset_pt
+    in from the anchor (the frame edges for x, y in {0, 1}); returns the label."""
+    right, top = x >= 0.5, y >= 0.5
+    offset = inset_pt + LABEL_BOX_PAD * rcParams["font.size"] if inset_pt is not None else 0.0
+    return ax.annotate(text, xy=(x, y), xycoords="axes fraction",
+                       xytext=(-offset if right else offset, -offset if top else offset),
+                       textcoords="offset points", ha="right" if right else "left",
+                       va="top" if top else "bottom", weight=weight, bbox=LABEL_BOX_ROUND, zorder=6)
 
 
 def mirrored_corner(letter, renderer):

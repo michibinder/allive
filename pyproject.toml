@@ -22,6 +22,7 @@ dependencies = [
 
 [project.optional-dependencies]
 download = ["ecmwf-api-client", "eccodes", "cfgrib"]
+maps = ["cartopy", "imageio-ffmpeg"]
 test = ["pytest"]
 
 [project.scripts]

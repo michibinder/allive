@@ -15,6 +15,7 @@ cd allive
 python -m venv .venv && source .venv/bin/activate
 pip install -e .               # the quicklook
 pip install -e ".[download]"   # plus the IFS download (ecmwf-api-client, eccodes, cfgrib)
+pip install -e ".[maps]"       # plus cartopy and imageio-ffmpeg, for allive maps
 ```
 
 Python 3.10 or newer. Developed and tested with Python 3.13, numpy 2.4, scipy 1.18, matplotlib 3.11
@@ -28,7 +29,8 @@ allive keeps everything except the flight plans in one directory:
 |---|---|
 | `figures/` | the quicklooks: `allive_<plan>_<departure>.png`, without a flight plan `allive_<first profile>.png` |
 | `alima/<first profile>/` | byte-exact copy of the live files of each flight |
-| `ifs/` | IFS downloads: `ifs_<plan>_<N_W_S_E>_s<steps>_<run>-ml.nc` and `-ml-p.nc`, the GRIB files, request logs |
+| `figures/maps/tp1hPa_<run>/` | the maps of `allive maps`: one PNG per forecast step and one MP4 |
+| `ifs/` | IFS downloads: `ifs_<plan>_<N_W_S_E>_s<steps>_<run>-ml.nc` and `-ml-p.nc`, `ifs_t1hPa_<N_W_S_E>_<run>-tp.nc` and `-300hPa.nc` of `allive maps`, the GRIB files, request logs |
 
 The directory is `$ALLIVE_DATA` if that is set. Otherwise it is `data/` in this repository (for an
 install with `pip install -e`), and `~/allive-data` for any other install. To use IFS data that was
@@ -43,6 +45,8 @@ allive plot data/alima/20261111-1846
 allive plot --flight plans/flight.ftml --departure 2026-11-15T15:30 --ifs-only
 allive plan plans/flight.ftml --departure 2026-11-15T15:30
 allive download plans/flight.ftml --departure 2026-11-15T15:30
+allive maps
+allive maps --base 2026-11-27T12 --area 85/-50/45/30 --last-step 120
 ```
 
 - `plot --watch` fetches the live files every 60 s (`--watch SECONDS` for another interval) and
@@ -69,6 +73,44 @@ allive download plans/flight.ftml --departure 2026-11-15T15:30
 - `plan` prints the MARS requests of a flight and the time their data are released. It sends nothing.
   `download` sends the requests and converts the result. Both take `--base 2026-11-13T00` to choose
   the forecast run.
+- `maps` draws maps of the IFS temperature perturbation T′ = T − T63 at 1 hPa for flight planning, one
+  PNG per forecast step from +0 h to the first step of the IFS grid at or after `--last-step` (default 120 h; hourly to +90 h,
+  3-hourly to +144 h, 6-hourly beyond) in `figures/maps/tp1hPa_<YYYYMMDDHH>/` (`tp1hPa_<YYYYMMDDHH>_<N_W_S_E>/`
+  for another area than the default), and one MP4 of them, `tp1hPa_<YYYYMMDDHH>.mp4` (with the area suffix likewise) in the same folder
+  (4 frames per second, one frame per map, H.264, CRF 26, yuv420p, a keyframe every 2 s). T is the
+  full-resolution field and T63 the same field truncated by MARS to wavenumber 63; both are interpolated
+  through the O1280 grid, so their difference is the truncation only. `--base` (default: the newest run
+  in MARS) and `--area N/W/S/E` (default `85/-50/45/30`) choose the run and the region that must be
+  visible. The map is a polar stereographic projection (conformal, so wind and phase-line orientations
+  are true) centred on the middle longitude of the area; its rectangular frame is the bounding rectangle
+  of the area's outline, so it shows more than the area (for the default about 93°W at 60°N). For the
+  default area the frame is then cut (`FRAME_CUTS`): its bottom edge crosses the central meridian at 49°N
+  and its bottom-right corner is at 16°E (the right edge reaches about 70°E at 69°N). The MARS area is
+  the box around that frame, rounded outward to 0.5° (default `86.5/-93/40.5/70`; with the
+  pole inside the frame up to 90°N and the full circle of longitudes). The maps draw, from bottom to top,
+  the 300 hPa wind speed from 50 m/s in 5 m/s bins up to 70 m/s and open above, in opaque "Greys" greys
+  from light to almost black; the T′ fill over it, see-through in its white bin (−1.5..1.5 K), so the wind
+  shows only where T′ is weak and never changes the T′ colours; thin T′ contour lines (0.3 pt) at every
+  colour boundary in the colour of the bin beyond the line, darkened to 70 %; and the 300 hPa geopotential
+  height as very thin black lines (0.15 pt) every 3.3 dam (three per 10 dam), labelled every 10 dam (a
+  label is dropped where it would be cut by the frame or hidden by a corner box). The T′ colour map is that of the quicklook, resampled to the maps'
+  own bins: -16, -12, -8, -6, -4, -3, -2, -1.5 | 1.5, 2, 3, 4, 6, 8, 12, 16 K (white between ±1.5 K, open
+  beyond ±16 K). Both colourbars stand right of the map, the same width, the same distance from it and
+  stacked: the T′ bar on the upper two thirds of the map's height with every boundary labelled, the wind
+  bar on the lower third (ticks every 5 m/s). The note above the map has two lines, "grey: 300 hPa wind
+  speed ≥ 50 m/s | black lines: 300 hPa geopotential height every 3.3 dam, labelled every 10 dam" and the
+  attribution. Three boxed labels sit in the corners of the map, 8 pt from the frame edges: top left "T′
+  at 1 hPa (T − T63)", top right the valid time with the lead time ("Sun 29 Nov 2026 01 UTC (+013 h)"),
+  bottom left the initialisation time of the run ("init Sat 28 Nov 2026 12 UTC"); hours and lead times
+  are zero-padded, so the format is the same in every map. The command sends one request per day of steps
+  and kind (15 for the default: T and T63 on 0.1°, z, u, v of 300 hPa on 0.25°), converts the GRIB files
+  to two netCDF files in `ifs/`, `ifs_t1hPa_<N_W_S_E>_<YYMMDDHH>-tp.nc` (tp in K) and `...-300hPa.nc` (gh
+  in dam, ws in m/s), and draws the maps. The netCDF files are rebuilt when their times differ from the
+  requested steps or a GRIB file is newer. It needs the `maps` extra, and the `download` extra to download or convert (cartopy fetches the
+  Natural Earth coastlines on first use; imageio-ffmpeg brings the ffmpeg binary). When both netCDF files
+  are current, or all GRIB files are already in `ifs/` and `--base` names that run, it does not contact
+  ECMWF. The last day chunk ends at that step, so another `--last-step` than the default names new
+  GRIB files and downloads again. Areas with S < 0 or whose frame crosses ±180° are rejected.
 
 Further options of `plot`:
 
@@ -175,6 +217,7 @@ Format as observed on 11 November 2026 (server address: `SOURCE_URL` in `stream.
 |---|---|
 | `track.py` | flight plan → track, progress along the route, waypoint marks |
 | `mars.py` | MARS requests of one forecast run, download, GRIB → netCDF |
+| `maps.py` | T′ maps at 1 hPa with 300 hPa overlays: requests, GRIB → netCDF, cartopy figures, MP4 |
 | `levels.py` | model levels → pressure and geometric height |
 | `ifs.py` | request for a flight, IFS curtains along the track |
 | `stream.py` | the live files: fetch, parse, archive, curtains |

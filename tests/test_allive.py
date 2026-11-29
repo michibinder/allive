@@ -1,10 +1,11 @@
+import argparse
 import datetime as dt
 
 import numpy as np
 import pytest
 import xarray as xr
 
-from allive import cli, filters, ifs, levels, mars, stream, track
+from allive import cli, filters, ifs, levels, maps, mars, stream, track
 from allive.figure import spread_centres, wind_groups
 from allive.utc import time_clusters
 
@@ -104,7 +105,8 @@ def test_flight_plan_to_track(tmp_path):
 
 
 def test_forecast_request(monkeypatch):
-    """Steps bracket the grid, the config of a fixed track is as expected, the base follows the embargo."""
+    """Steps bracket the grid, the config of a fixed track is as expected, the base follows the embargo,
+    the maps requests are three kinds per day chunk."""
     assert ifs.forecast_steps(5, 7) == [5, 6, 7]
     assert ifs.forecast_steps(89, 91) == [89, 90, 93]
     assert ifs.forecast_steps(145, 146) == [144, 150]
@@ -122,6 +124,37 @@ def test_forecast_request(monkeypatch):
     assert ifs.default_base(first_valid) == dt.datetime(2026, 11, 9, 12)
     monkeypatch.setattr(mars, "EMBARGO_HOURS", 25)
     assert ifs.default_base(first_valid) == BASE
+    base = dt.datetime(2026, 11, 28, 12)
+    map_cfg = maps.maps_config(base, maps.DEFAULT_AREA, maps.DEFAULT_LAST_STEP)
+    assert map_cfg["parallel"] == 15
+    assert map_cfg["step_chunks"] == [(0, 23), (24, 47), (48, 71), (72, 95), (96, 120)]
+    assert cli.map_area("85.0/-35/45/15") == "85/-35/45/15"
+    for bad in ("85/-35/45/200", "45/-35/85/15", "85/-35/-10/15"):
+        with pytest.raises(argparse.ArgumentTypeError):
+            cli.map_area(bad)
+    assert cli.last_step("24") == 24
+    for bad in ("-5", "300"):
+        with pytest.raises(argparse.ArgumentTypeError):
+            cli.last_step(bad)
+    pytest.importorskip("cartopy")
+    requests = maps.map_requests(map_cfg)
+    assert len(requests) == 15
+    common = {"class": "od", "stream": "oper", "expver": "1", "type": "fc", "date": "2026-11-28",
+              "time": "12", "levtype": "pl", "area": "86.5/-93/40.5/70"}
+    steps = "24/25/26/27/28/29/30/31/32/33/34/35/36/37/38/39/40/41/42/43/44/45/46/47"
+    expected = {
+        "full": {"levelist": "1", "param": "130", "grid": "0.1/0.1", "truncation": "none",
+                 "intgrid": "O1280"},
+        "t63": {"levelist": "1", "param": "130", "grid": "0.1/0.1", "truncation": "63",
+                "intgrid": "O1280"},
+        "uvz300": {"levelist": "300", "param": "129/131/132", "grid": "0.25/0.25"},
+    }
+    for (req, target), (kind, keywords) in zip(requests[3:6], expected.items()):
+        assert req == {**common, **keywords, "step": steps}
+        assert target.endswith(f"/ifs_t1hPa_85_-50_45_30_26112812-{kind}-s024-047.grb")
+    assert maps.download_box("90/-180/60/180", 0.25) == "90/-180/48/179.75"
+    with pytest.raises(SystemExit):
+        maps.download_box("85/100/45/180", 0.25)
 
 
 def test_stream_formats():

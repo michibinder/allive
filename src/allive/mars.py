@@ -12,6 +12,7 @@ from pathlib import Path
 import numpy as np
 import xarray as xr
 
+from allive import paths
 from allive.utc import log_utc, utc_now
 
 LEVELS_ML = "1/to/137"
@@ -19,6 +20,7 @@ OPTIONAL_PACKAGES = ("eccodes", "cfgrib", "ecmwfapi")
 FATAL_MARS_CODES = ("MARS_EXPECTED_FIELDS", "MARS_RESTRICTED_ACCESS_TO_VALID_DATA")
 COUNTED_KEYS = ("date", "time", "step", "levelist", "param")
 EMBARGO_HOURS = None
+MAX_PARALLEL = 20
 RUN_LAG_HOURS = 7
 BASE_CYCLE_HOURS = 12
 STEP_SUMMARY_MAX_CHARS = 30
@@ -42,10 +44,10 @@ def file_stem(cfg):
     return f"{cfg['outdir']}/{cfg['name']}_{base:%y%m%d%H}"
 
 
-def netcdf_files(cfg):
-    """Paths of the converted model-level and level-1 netcdf files of a download."""
+def netcdf_files(cfg, suffixes=("-ml.nc", "-ml-p.nc")):
+    """Paths of the converted netcdf files of a download, by default the model-level and level-1 ones."""
     stem = file_stem(cfg)
-    return Path(f"{stem}-ml.nc"), Path(f"{stem}-ml-p.nc")
+    return tuple(Path(f"{stem}{suffix}") for suffix in suffixes)
 
 
 def step_list(steps):
@@ -53,27 +55,38 @@ def step_list(steps):
     return "/".join(str(s) for s in steps)
 
 
-def build_requests(cfg):
-    """One forecast base time: z from the analysis, lnsp, model levels per step chunk."""
-    stem = file_stem(cfg)
+def chunk_steps(cfg):
+    """The configured steps split into the cfg["step_chunks"] (a, b) ranges, each non-empty."""
+    steps = cfg["steps"]
+    chunks = [[s for s in steps if a <= s <= b] for a, b in cfg["step_chunks"]]
+    if not all(chunks) or sorted(s for chunk in chunks for s in chunk) != sorted(steps):
+        raise ValueError("step_chunks must be non-empty and cover every configured step exactly once")
+    return chunks
+
+
+def request_common(cfg, levtype):
+    """Keywords shared by the requests of a run: class, stream, date, time, level type, area."""
     base = base_time(cfg)
-    common = {
+    return {
         "class": "od",
         "stream": "oper",
         "expver": "1",
         "date": f"{base:%Y-%m-%d}",
         "time": f"{base:%H}",
-        "levtype": "ml",
-        "grid": cfg["grid"],
+        "levtype": levtype,
         "area": cfg["area"],
     }
+
+
+def build_requests(cfg):
+    """One forecast base time: z from the analysis, lnsp, model levels per step chunk."""
+    stem = file_stem(cfg)
+    common = request_common(cfg, "ml")
     steps = cfg["steps"]
-    chunks = [[s for s in steps if a <= s <= b] for a, b in cfg["step_chunks"]]
-    if not all(chunks) or sorted(s for chunk in chunks for s in chunk) != sorted(steps):
-        raise ValueError("step_chunks must be non-empty and cover every configured step exactly once")
-    fc = {**common, "type": "fc"}
+    chunks = chunk_steps(cfg)
+    fc = {**common, "grid": cfg["grid"], "type": "fc"}
     requests = [
-        ({**common, "type": "an", "levelist": "1", "param": "129"}, f"{stem}-an-p.grb"),
+        ({**common, "grid": cfg["grid"], "type": "an", "levelist": "1", "param": "129"}, f"{stem}-an-p.grb"),
         ({**fc, "levelist": "1", "param": "152", "step": step_list(steps)}, f"{stem}-fc-p.grb"),
     ]
     for (a, b), chunk in zip(cfg["step_chunks"], chunks):
@@ -237,23 +250,43 @@ def valid_time_records(gribs, window):
     return [xr.merge(by_time[t], combine_attrs="override") for t in sorted(by_time)]
 
 
+def merged_records(gribs, start, end):
+    """The records of the GRIB parts concatenated along valid time (start..end)."""
+    records = valid_time_records(gribs, (start, end))
+    if not records:
+        raise ValueError(f"no valid times in {start}..{end} in {gribs}")
+    return xr.concat(records, dim="time", combine_attrs="override")
+
+
+def round_outward(low, high, step):
+    """low rounded down and high rounded up to multiples of step."""
+    return np.floor(low / step) * step, np.ceil(high / step) * step
+
+
+def area_text(north, west, south, east):
+    """N/W/S/E MARS area text of four numbers."""
+    return "/".join(f"{v:g}" for v in (north, west, south, east))
+
+
+def write_netcdf(ds, target, encoding=None):
+    """Write the dataset (with the optional per-variable encoding) to target through a temporary file,
+    replaced in one step."""
+    with paths.atomic_target(Path(target), keep_suffix=False) as tmp:
+        ds.to_netcdf(tmp, encoding=encoding)
+    print(f"[out ] {target}  ({ds.sizes['time']} times)")
+
+
 def build_netcdf(gribs, target, start, end):
     """Concatenate the GRIB parts by valid time (start..end) into one ERA5-layout netcdf."""
     if os.path.exists(target):
         print(f"[skip] {target}")
         return
-    records = valid_time_records(gribs, (start, end))
-    if not records:
-        raise ValueError(f"no valid times in {start}..{end} in {gribs}")
-    ds = xr.concat(records, dim="time", combine_attrs="override").rename({"hybrid": "level"})
+    ds = merged_records(gribs, start, end).rename({"hybrid": "level"})
     ds = normalize_longitude(ds)
     if "z" in ds and ds["z"].isnull().any():
         ds["z"] = ds["z"].fillna(ds["z"].mean("time"))
     ds = ds.transpose("time", "level", "latitude", "longitude")
-    tmp = f"{target}.tmp"
-    ds.to_netcdf(tmp)
-    os.replace(tmp, target)
-    print(f"[out ] {target}  ({ds.sizes['time']} times)")
+    write_netcdf(ds, target)
 
 
 def grib_groups(requests):
@@ -269,13 +302,19 @@ def conversion_window(cfg):
     return cfg["base"], (base + dt.timedelta(hours=max(cfg["steps"]))).isoformat()
 
 
+def announce_conversion(cfg):
+    """Print the conversion window and area of cfg; returns the window (start, end)."""
+    start, end = conversion_window(cfg)
+    print(f"[conv] {start}..{end}, area {cfg['area']}", flush=True)
+    return start, end
+
+
 def convert(cfg, gribs_ml, gribs_p):
     """Offline GRIB -> netcdf conversion over the conversion window."""
     missing = [g for g in gribs_ml + gribs_p if not os.path.exists(g)]
     if missing:
         raise SystemExit(f"[fail] missing GRIB files: {missing}")
-    start, end = conversion_window(cfg)
-    print(f"[conv] {start}..{end}, area {cfg['area']}", flush=True)
+    start, end = announce_conversion(cfg)
     file_ml, file_ml_p = netcdf_files(cfg)
     build_netcdf(gribs_ml, file_ml, start, end)
     build_netcdf(gribs_p, file_ml_p, start, end)
@@ -300,18 +339,22 @@ def fetch(client, req, target):
     return True
 
 
-def download(cfg):
-    """Run the MARS requests of the configured download, then convert the GRIB files."""
-    socket.setdefaulttimeout(DOWNLOAD_SOCKET_TIMEOUT_S)
+def require_packages(names, extra):
+    """Exit with the install hint unless all the named packages import."""
     try:
-        for name in OPTIONAL_PACKAGES:
+        for name in names:
             importlib.import_module(name)
     except ImportError as error:
-        raise SystemExit(f"{error}; the IFS download needs: pip install 'allive[download]'")
+        raise SystemExit(f"{error}; this needs: pip install 'allive[{extra}]'")
+
+
+def run_requests(cfg, requests):
+    """Run the given (request, target) pairs at once with the settings of cfg (parallel, base, outdir); exit
+    with the failed targets listed if any failed."""
+    socket.setdefaulttimeout(DOWNLOAD_SOCKET_TIMEOUT_S)
+    require_packages(OPTIONAL_PACKAGES, "download")
     sys.stdout.reconfigure(line_buffering=True)
     os.makedirs(cfg["outdir"], exist_ok=True)
-    requests = build_requests(cfg)
-    gribs_ml, gribs_p = grib_groups(requests)
     check_base(cfg)
     warn_pending_requests()
     from ecmwfapi import ECMWFService
@@ -329,5 +372,12 @@ def download(cfg):
         for target in failed:
             print(f"[fail] {target}")
         raise SystemExit(1)
+
+
+def download(cfg):
+    """Run the MARS requests of the configured download, then convert the GRIB files."""
+    requests = build_requests(cfg)
+    gribs_ml, gribs_p = grib_groups(requests)
+    run_requests(cfg, requests)
     convert(cfg, gribs_ml, gribs_p)
     print(f"[done] download stage complete ({len(requests)} requests)")

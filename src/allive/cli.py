@@ -3,7 +3,7 @@ import datetime as dt
 from functools import partial
 from xml.etree.ElementTree import ParseError
 
-from allive import ifs, mars, quicklook, track
+from allive import ifs, maps, mars, quicklook, track
 from allive.figure import FIELDS
 from allive.filters import DEFAULT_TP_FILTER, TP_FILTERS
 from allive.stream import SOURCE_URL
@@ -21,6 +21,29 @@ def run_base(text):
     if base.hour % mars.BASE_CYCLE_HOURS or base.minute or base.second or base.tzinfo:
         raise argparse.ArgumentTypeError(f"{text} is not a naive 00 or 12 UTC run time")
     return base
+
+
+def map_area(text):
+    """N/W/S/E area in degrees as normalised text, for argparse."""
+    try:
+        west, east, south, north = maps.area_bounds(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text} is not four numbers N/W/S/E")
+    if not (0 <= south < north <= 90 and -180 <= west < east <= 180):
+        raise argparse.ArgumentTypeError(f"{text} needs 0 <= S < N <= 90 and -180 <= W < E <= 180")
+    return mars.area_text(north, west, south, east)
+
+
+def last_step(text):
+    """Last forecast step in hours that the IFS step grid covers, for argparse."""
+    try:
+        hours = int(text)
+        if hours < 0:
+            raise ValueError(f"{text} h is negative")
+        ifs.forecast_steps(0, hours)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(str(error))
+    return hours
 
 
 def readable_plan(text):
@@ -91,6 +114,24 @@ def add_ifs_parser(commands, name, description):
     p.set_defaults(handler=run_ifs)
 
 
+def add_maps_parser(commands):
+    """The maps subcommand: maps of T' at 1 hPa from an IFS run."""
+    p = commands.add_parser("maps", description="Maps of the IFS temperature perturbation T' at 1 hPa.")
+    p.add_argument("--base", type=run_base, metavar="ISO",
+                   help="forecast run, 00 or 12 UTC, e.g. 2026-11-27T12 (default: newest in MARS)")
+    p.add_argument("--area", type=map_area, default=maps.DEFAULT_AREA, metavar="N/W/S/E",
+                   help="map area in degrees (default: %(default)s)")
+    p.add_argument("--last-step", type=last_step, default=maps.DEFAULT_LAST_STEP, metavar="H",
+                   help="last forecast step in hours (default: %(default)s)")
+    p.set_defaults(handler=run_maps)
+
+
+def run_maps(args):
+    """Unless both netcdf files are current, download the missing GRIB files and convert them; then draw the
+    maps."""
+    maps.make(args.base or maps.newest_base(args.last_step), args.area, args.last_step)
+
+
 def run_plot(parser, args):
     """Check the combination of options of the plot subcommand and run the quicklook."""
     if args.flight and args.departure is None:
@@ -119,12 +160,13 @@ def run_ifs(args):
 
 
 def main(argv=None):
-    """Command line entry point: plot, plan or download."""
+    """Command line entry point: plot, plan, download or maps."""
     parser = argparse.ArgumentParser(prog="allive",
                                      description="ALIMA real-time quicklook with IFS curtains.")
     commands = parser.add_subparsers(dest="command", required=True)
     add_plot_parser(commands)
     add_ifs_parser(commands, "plan", "Print the MARS requests of the IFS download for a flight plan.")
     add_ifs_parser(commands, "download", "Run the IFS download for a flight plan.")
+    add_maps_parser(commands)
     args = parser.parse_args(argv)
     args.handler(args)
