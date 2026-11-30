@@ -197,7 +197,7 @@ def retrieve(server, req, target, out=None, tries=3):
         return
     expected = expected_fields(req)
     print(f"[mars] {target}  ({expected} fields, {req['type']} {req['date']} t={req['time']}"
-          f" s={step_summary(req)} lev={req['levelist']})", file=out, flush=True)
+          f" s={step_summary(req)} lev={req.get('levelist', '-')})", file=out, flush=True)
     tmp = target + ".tmp"
     for attempt in range(1, tries + 1):
         try:

@@ -8,70 +8,143 @@ import numpy as np
 import xarray as xr
 from matplotlib import patheffects, pyplot as plt
 from matplotlib.cm import ScalarMappable
-from matplotlib.colors import from_levels_and_colors
+from matplotlib.colors import LinearSegmentedColormap, ListedColormap, from_levels_and_colors, to_rgba
 from matplotlib.path import Path as OutlinePath
 
 from allive import figure, ifs, levels, mars, paths, style
 from allive.utc import utc_now
 
 DEFAULT_AREA = "85/-50/45/30"
-DEFAULT_LAST_STEP = 120
+DEFAULT_LAST_STEP = 240
 NAME_PREFIX = "ifs_t1hPa"
-CHUNK_HOURS = 24
+CHUNK_STEPS = 24
 REQUEST_FIXED = {"type": "fc"}
 KINDS = {
     "full": {"levelist": "1", "param": "130", "grid": "0.1/0.1", "truncation": "none", "intgrid": "O1280"},
     "t63": {"levelist": "1", "param": "130", "grid": "0.1/0.1", "truncation": "63", "intgrid": "O1280"},
     "uvz300": {"levelist": "300", "param": "129/131/132", "grid": "0.25/0.25"},
+    "uv850": {"levelist": "850", "param": "131/132", "grid": "0.25/0.25"},
+    "msl": {"levtype": "sfc", "param": "151", "grid": "0.25/0.25"},
+    "full10": {"levelist": "10", "param": "130", "grid": "0.1/0.1", "truncation": "none", "intgrid": "O1280"},
+    "t63_10": {"levelist": "10", "param": "130", "grid": "0.1/0.1", "truncation": "63", "intgrid": "O1280"},
+    "uvz1": {"levelist": "1", "param": "129/131/132", "grid": "0.25/0.25"},
+    "uv150": {"levelist": "150", "param": "131/132", "grid": "0.25/0.25"},
+    "pv2": {"levtype": "pv", "levelist": "2000", "param": "129", "grid": "0.25/0.25"},
 }
 BOX_STEP_DEG = 0.5
 FULL_CIRCLE_DEG = 360.0
 FRAME_PAD = 0.02
 FRAME_CUTS = {DEFAULT_AREA: (49.0, 16.0)}
 MAP_PACKAGES = ("cartopy", "imageio_ffmpeg")
-DATASET_SUFFIXES = {"tp": "-tp.nc", "pl300": "-300hPa.nc"}
+DATASET_SUFFIXES = {"tp": "-tp.nc", "pl300": "-300hPa.nc", "low": "-msl850hPa.nc", "tp10": "-tp10hPa.nc",
+                    "pl1": "-1hPa.nc", "tropo": "-2pvu-150hPa.nc"}
+TP_LEVELS = {"tp": "1", "tp10": "10"}
+HEIGHT_WIND_LEVELS = {"pl300": "300", "pl1": "1"}
+HEIGHT_WIND_PARAMS = "129/131/132"
 TP_ATTRS = {"long_name": "temperature perturbation T - T63", "units": "K"}
+WIND_ATTRS = {"long_name": "wind speed", "units": "m s-1"}
+MSL_ATTRS = {"long_name": "mean sea level pressure", "units": "hPa"}
+TROPO_ATTRS = {"long_name": "height of the 2 PVU surface", "units": "km"}
+WIND_COMPONENT_ATTRS = {"units": "m s-1"}
 DAM_PER_M = 0.1
+KM_PER_M = 0.001
+HPA_PER_PA = 0.01
 ENCODING = {"zlib": True, "complevel": 4, "dtype": "float32"}
-ATTRIBUTION = "IFS HRES \N{COPYRIGHT SIGN} ECMWF, CC BY 4.0"
 TIME_FORMAT = "%a %d %b %Y %H UTC"
-TITLE = "T\N{PRIME} at 1 hPa (T \N{MINUS SIGN} $\\mathbf{T}_{\\mathbf{63}}$)"
 LABEL_MATH_FONT = "stix"
-MAP_LEVELS = (-16.0, -12.0, -8.0, -6.0, -4.0, -3.0, -2.0, -1.5, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0, 12.0, 16.0)
+TP_LABEL = r"$T' = T - T_{63}$ / K"
+MAP_LEVELS = (-16.0, -12.0, -8.0, -6.0, -4.0, -3.0, -2.0, -1.5, -1.0, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0,
+              12.0, 16.0)
+TP_BINS_PER_SIDE = len(MAP_LEVELS) // 2 - 1
+TP_NEGATIVE_SPAN = (0.0, 0.34)
+TP_POSITIVE_SPAN = (0.6, 1.0)
+TP_CENTRE = (1.0, 1.0, 1.0, 1.0)
+TP_COLOURS = [*style.wave_cmap()(np.linspace(*TP_NEGATIVE_SPAN, TP_BINS_PER_SIDE)), TP_CENTRE,
+              *style.wave_cmap()(np.linspace(*TP_POSITIVE_SPAN, TP_BINS_PER_SIDE))]
+TP_CMAP = ListedColormap(TP_COLOURS, name="tp_bins").with_extremes(under=TP_COLOURS[0], over=TP_COLOURS[-1])
 TP_LINE_KW = {"linewidths": 0.3, "zorder": 2.5}
 TP_LINE_SHADE = 0.7
 LEVEL_NUDGE = 1e-6
 WIND_LEVELS = tuple(float(v) for v in range(50, 71, 5))
-WIND_EXTEND_FRAC = 0.1
-WIND_ZORDER = 0.5
 WIND_CMAP = "Greys"
 WIND_GREY_RANGE = (0.15, 0.95)
+WIND_COLOURS = tuple(map(tuple, plt.get_cmap(WIND_CMAP)(np.linspace(*WIND_GREY_RANGE, len(WIND_LEVELS)))))
 WIND_LABEL = r"300 hPa wind / m$\,$s$^{-1}$"
-HEIGHT_LABEL_DAM = 10
-HEIGHT_LINES_PER_LABEL = 3
-HEIGHT_KW = {"colors": "black", "linewidths": 0.15, "zorder": 3}
-HEIGHT_LABEL_KW = {"fmt": "%d", "fontsize": 6, "inline": False}
+WIND_EXTEND_FRAC = 0.1
+LOW_WIND_EXTEND_FRAC = 0.05
+WIND_ZORDER = 0.5
+LOW_WIND_LEVELS = tuple(float(v) for v in range(0, 37, 2))
+LOW_WIND_ANCHORS = ("#EDEFD2", "#D7E9C3", "#BDE1BB", "#96D2B8", "#7CC7BA", "#63B3BD", "#55A3BE", "#6696C4",
+                    "#6761A2", "#704B94", "#762C78")
+LOW_WIND_OVER = "#5A1450"
+LOW_WIND_COLOURS = (*map(tuple, LinearSegmentedColormap.from_list("low_wind", LOW_WIND_ANCHORS)(
+    np.linspace(0.0, 1.0, len(LOW_WIND_LEVELS) - 1))), to_rgba(LOW_WIND_OVER))
+TROPO_LEVELS = (1.0, 3.0, 5.0, 7.0, 7.5, 8.0, 8.5, 9.0, 9.5, 10.0, 10.5, 11.0, 11.5, 12.0, 13.0, 15.0, 17.0,
+                19.0, 21.0)
+TROPO_ANCHORS = ("#102CF0", "#3375F4", "#50AFF6", "#6DEBFB", "#74F9D2", "#74F99F", "#74F870", "#75F94D",
+                 "#8BFB4D", "#AEFA4E", "#DAFC51", "#FBEF50", "#F3B63F", "#DA792E", "#CE3827")
+TROPO_RAMP = LinearSegmentedColormap.from_list("tropopause", TROPO_ANCHORS)(
+    np.linspace(0.0, 1.0, len(TROPO_LEVELS) - 1))
+TROPO_COLOURS = tuple(map(tuple, (TROPO_RAMP[0], *TROPO_RAMP, TROPO_RAMP[-1])))
+TROPO_LABEL = "2 PVU height / km"
+TROPO_EXTEND_FRAC = 0.03
+BARB_COLUMNS = 28
+BARB_KW = {"length": 5.5, "linewidth": 0.5, "color": "black", "zorder": 3.5}
+LOW_WIND_LABEL = r"850 hPa wind / m$\,$s$^{-1}$"
+HEIGHT_300HPA_LABEL_DAM = 10
+HEIGHT_300HPA_LINES_PER_LABEL = 4
+HEIGHT_1HPA_LABEL_DAM = 40
+HEIGHT_1HPA_LINES_PER_LABEL = 5
+MSL_LABEL_HPA = 4
+MSL_LINES_PER_LABEL = 2
+LINE_WIDTHS_PT = (0.35, 0.7)
+LINE_KW = {"colors": "black", "zorder": 3}
+LINE_LABEL_KW = {"fmt": "%d", "fontsize": 7, "inline": False}
 LABEL_HALO = [patheffects.withStroke(linewidth=2.0, foreground="white")]
-NOTE = (f"grey: 300 hPa wind speed \N{GREATER-THAN OR EQUAL TO} {WIND_LEVELS[0]:g} m/s | "
-        f"black lines: 300 hPa geopotential height every "
-        f"{HEIGHT_LABEL_DAM / HEIGHT_LINES_PER_LABEL:.1f} dam, labelled every {HEIGHT_LABEL_DAM} dam\n"
-        f"{ATTRIBUTION}")
-FIGURE_WIDTH_IN = 10.0
-MAP_WIDTH_FRACTION = 0.845
-NOTE_HEIGHT_IN = 0.8
-COLORBAR_WIDTH_RATIO = 0.025
-TP_BAR_SHARE = 2.0 / 3.0
-BAR_GAP_SHARE = 0.04
+OVERLAYS = {
+    "tropo": {"bins": TROPO_LEVELS, "colours": TROPO_COLOURS, "label": TROPO_LABEL, "fill": "height",
+              "extend": "both", "extendfrac": TROPO_EXTEND_FRAC, "lines": None, "barbs": ("u", "v")},
+    "pl1": {"fill": None, "lines": "gh", "label_step": HEIGHT_1HPA_LABEL_DAM,
+            "per_label": HEIGHT_1HPA_LINES_PER_LABEL, "barbs": None},
+    "low": {"bins": LOW_WIND_LEVELS, "colours": LOW_WIND_COLOURS, "label": LOW_WIND_LABEL, "fill": "ws",
+            "extend": "max", "extendfrac": LOW_WIND_EXTEND_FRAC, "lines": "msl", "label_step": MSL_LABEL_HPA,
+            "per_label": MSL_LINES_PER_LABEL, "barbs": None},
+    "pl300": {"bins": WIND_LEVELS, "colours": WIND_COLOURS, "label": WIND_LABEL, "fill": "ws",
+              "extend": "max", "extendfrac": WIND_EXTEND_FRAC, "lines": "gh",
+              "label_step": HEIGHT_300HPA_LABEL_DAM, "per_label": HEIGHT_300HPA_LINES_PER_LABEL,
+              "barbs": None},
+}
+PANELS = (
+    {"overlay": "tropo", "tp": None, "left": "2 PVU height, 150 hPa wind", "right": "init",
+     "graticule": {"top": "y", "left": ["x", "y"]}},
+    {"overlay": "pl1", "tp": "tp", "left": "1 hPa: T\N{PRIME}, z", "right": "valid",
+     "graticule": {"top": "y", "right": ["x", "y"]}},
+    {"overlay": "low", "tp": None, "left": "MSLP", "right": None,
+     "graticule": {"bottom": "x", "left": ["x", "y"]}},
+    {"overlay": "pl300", "tp": "tp10", "left": "10 hPa: T\N{PRIME} | 300 hPa: wind, z", "right": None,
+     "graticule": {"bottom": "x", "right": ["x", "y"]}},
+)
+BAR_ROWS = (("top", 0, ("tropo", "tp")), ("bottom", 3, ("low", "pl300")))
+COLUMNS = 2
+FIGURE_WIDTH_IN = 17.8
+MAP_WIDTH_FRACTION = 0.48
+BAND_HEIGHT_IN = 0.6
+GRID_SPACE = {"wspace": 0.0, "hspace": 0.0}
+COLORBAR_HEIGHT_IN = 0.2
+BAR_WIDTH_SHARE = 0.8
+TEXT_PT = 13.0
+MAP_RC = {"font.size": TEXT_PT, "axes.labelsize": TEXT_PT, "xtick.labelsize": TEXT_PT,
+          "ytick.labelsize": TEXT_PT}
 GRATICULE_DEG = 10.0
 GRATICULE_KW = {"linewidth": 0.4, "color": "0.4", "alpha": 0.7, "linestyle": "-", "x_inline": False,
                 "y_inline": False, "rotate_labels": False, "zorder": 5}
-GRATICULE_LABELS = {"bottom": "x", "top": "y", "left": ["x", "y"], "right": ["x", "y"]}
-GRATICULE_LABEL_STYLE = {"size": 8, "color": "black", "path_effects": LABEL_HALO}
-COAST_KW = {"resolution": "50m", "linewidth": 0.6, "color": "black", "zorder": 4}
+GRATICULE_LABEL_STYLE = {"size": 9, "color": "black", "path_effects": LABEL_HALO}
+COAST_KW = {"resolution": "50m", "linewidth": 0.8, "color": "black", "zorder": 4}
 OUTLINE_POINTS = 200
 SETTLE_PASSES = 12
+FIT_TOLERANCE_IN = 0.005
 CORNER_INSET_PT = style.PANEL_LABEL_PAD_PT
-CORNER_ANCHORS = ((0.0, 1.0), (0.0, 0.0), (1.0, 1.0))
+CORNER_ANCHORS = {"left": (0.0, 1.0), "right": (1.0, 1.0)}
 MOVIE_FPS = 4
 MOVIE_CRF = 26
 MOVIE_KEYFRAME_FRAMES = 8
@@ -83,7 +156,8 @@ MOVIE_FILTER = ("pad=ceil(iw/2)*2:ceil(ih/2)*2:color=white,scale=out_color_matri
 
 def map_spec():
     """Colour spec of the T' maps: the quicklook's T' spec with its own MAP_LEVELS, all labelled."""
-    return {**figure.FIELDS["tp"], "levels": MAP_LEVELS, "clim": (MAP_LEVELS[0], MAP_LEVELS[-1]),
+    return {**figure.FIELDS["tp"], "cbar": TP_LABEL, "cmap": TP_CMAP, "levels": MAP_LEVELS,
+            "clim": (MAP_LEVELS[0], MAP_LEVELS[-1]),
             "cbar_ticks": MAP_LEVELS, "cbar_format": "{x:g}"}
 
 
@@ -96,11 +170,10 @@ def level_colours(spec):
     return colours
 
 
-def wind_colours():
-    """Colormap and norm of the 300 hPa wind speed: opaque Greys colours from light to almost black, open at
-    the top."""
-    grey = plt.get_cmap(WIND_CMAP)(np.linspace(*WIND_GREY_RANGE, len(WIND_LEVELS)))
-    return from_levels_and_colors(WIND_LEVELS, grey, extend="max")
+def fill_colours(overlay):
+    """Colormap and norm of an overlay fill: one opaque colour per bin between its bins, the first colour
+    below and the last colour above them as its extend asks."""
+    return from_levels_and_colors(overlay["bins"], overlay["colours"], extend=overlay["extend"])
 
 
 def coloured_only(values, bounds):
@@ -179,12 +252,11 @@ def download_box(area, grid_step):
 
 
 def maps_config(base, area, last_step):
-    """mars-style config of the maps of one run: steps 0 to the grid step at or after last_step, day chunks,
-    up to MAX_PARALLEL requests at once."""
+    """mars-style config of the maps of one run: steps 0 to the grid step at or after last_step in chunks of
+    CHUNK_STEPS consecutive steps, up to MAX_PARALLEL requests at once."""
     steps = ifs.forecast_steps(0, last_step)
-    starts = range(0, max(steps[-1], 1), CHUNK_HOURS)
-    bounds = [(a, a + CHUNK_HOURS - 1) for a in starts]
-    bounds[-1] = (bounds[-1][0], steps[-1])
+    groups = [steps[i:i + CHUNK_STEPS] for i in range(0, len(steps), CHUNK_STEPS)]
+    bounds = [(group[0], group[-1]) for group in groups]
     return {
         "name": f"{NAME_PREFIX}_{area.replace('/', '_')}",
         "outdir": str(paths.ifs_dir()),
@@ -197,8 +269,9 @@ def maps_config(base, area, last_step):
 
 
 def map_requests(cfg):
-    """The (request, target) pairs of a run: per day chunk the full and T63 fields of 1 hPa and z, u, v of
-    300 hPa, each on the download box that covers the map frame."""
+    """The (request, target) pairs of a run: per step chunk every kind of KINDS (T and T63 of 1 and 10 hPa,
+    z, u, v of 1 and 300 hPa, u, v of 150 and 850 hPa, z of the 2 PVU surface, mean sea level pressure),
+    each on the box that covers the map frame."""
     stem = mars.file_stem(cfg)
     common = {**mars.request_common(cfg, "pl"), **REQUEST_FIXED}
     return [
@@ -216,7 +289,7 @@ def kind_targets(requests, **keywords):
 
 
 def dataset_files(cfg):
-    """Paths of the two converted netcdf files of a run: tp, and the 300 hPa fields."""
+    """Paths of the converted netcdf files of a run by DATASET_SUFFIXES name."""
     return dict(zip(DATASET_SUFFIXES, mars.netcdf_files(cfg, DATASET_SUFFIXES.values())))
 
 
@@ -235,26 +308,57 @@ def labelled(array, **attrs):
     return array.drop_attrs(deep=False).assign_attrs(**attrs)
 
 
+def wind_speed(ds):
+    """Wind speed (m/s) of the u and v of a dataset."""
+    return labelled(np.hypot(ds["u"], ds["v"]), **WIND_ATTRS)
+
+
+def perturbation(requests, window, level):
+    """Dataset with tp = T - T63 (K) of a pressure level in hPa."""
+    full, t63 = xr.align(read_fields(requests, window, levelist=level, truncation="none")["t"],
+                         read_fields(requests, window, levelist=level, truncation="63")["t"], join="exact")
+    return xr.Dataset({"tp": labelled(full - t63, **TP_ATTRS)})
+
+
+def height_wind(requests, window, level):
+    """Dataset with the geopotential height (dam) and the wind speed (m/s) of a pressure level in hPa."""
+    ds = read_fields(requests, window, levelist=level, param=HEIGHT_WIND_PARAMS)
+    return xr.Dataset({
+        "gh": labelled(ds["z"] / levels.GRAVITY * DAM_PER_M, long_name="geopotential height", units="dam"),
+        "ws": wind_speed(ds),
+    })
+
+
+def tropopause(requests, window):
+    """Dataset with the height of the 2 PVU surface (km) and the 150 hPa wind components (m/s)."""
+    z, wind = xr.align(read_fields(requests, window, levtype="pv")["z"],
+                       read_fields(requests, window, levelist="150"), join="exact")
+    return xr.Dataset({
+        "height": labelled(z / levels.GRAVITY * KM_PER_M, **TROPO_ATTRS),
+        "u": labelled(wind["u"], long_name="eastward wind", **WIND_COMPONENT_ATTRS),
+        "v": labelled(wind["v"], long_name="northward wind", **WIND_COMPONENT_ATTRS),
+    })
+
+
 def convert(cfg, requests):
-    """Write tp = t - t63 (K) and the 300 hPa geopotential height (dam) and wind speed (m/s) to netcdf."""
+    """Write every dataset of DATASET_SUFFIXES to netcdf: T - T63 of 1 and 10 hPa, geopotential height and
+    wind speed of 1 and 300 hPa, mean sea level pressure with the 850 hPa wind speed, and the 2 PVU height
+    with the 150 hPa wind."""
     window = mars.announce_conversion(cfg)
-    full, t63 = xr.align(read_fields(requests, window, truncation="none")["t"],
-                         read_fields(requests, window, truncation="63")["t"], join="exact")
-    pl = read_fields(requests, window, levelist="300")
+    msl, low = xr.align(read_fields(requests, window, levtype="sfc")["msl"],
+                        read_fields(requests, window, levelist="850"), join="exact")
     datasets = {
-        "tp": xr.Dataset({"tp": labelled(full - t63, **TP_ATTRS)}),
-        "pl300": xr.Dataset({
-            "gh": labelled(pl["z"] / levels.GRAVITY * DAM_PER_M, long_name="geopotential height",
-                           units="dam"),
-            "ws": labelled(np.hypot(pl["u"], pl["v"]), long_name="wind speed", units="m s-1"),
-        }),
+        **{name: perturbation(requests, window, level) for name, level in TP_LEVELS.items()},
+        **{name: height_wind(requests, window, level) for name, level in HEIGHT_WIND_LEVELS.items()},
+        "low": xr.Dataset({"msl": labelled(msl * HPA_PER_PA, **MSL_ATTRS), "ws": wind_speed(low)}),
+        "tropo": tropopause(requests, window),
     }
     for name, target in dataset_files(cfg).items():
         mars.write_netcdf(tidy(datasets[name]), target, {v: ENCODING for v in datasets[name]})
 
 
 def dataset_current(cfg, requests):
-    """True if both netcdf files hold exactly the configured valid times and are newer than the GRIBs."""
+    """True if all netcdf files hold exactly the configured valid times and are newer than the GRIBs."""
     targets = dataset_files(cfg).values()
     if not all(target.exists() for target in targets):
         return False
@@ -291,59 +395,101 @@ def wrap_columns(values, lon):
     return add_cyclic_point(values, coord=lon)
 
 
-def height_levels(low, high):
-    """Levels (dam) of HEIGHT_LINES_PER_LABEL lines per HEIGHT_LABEL_DAM between low and high, and the
-    labelled ones (the multiples of HEIGHT_LABEL_DAM)."""
-    k = np.arange(int(np.ceil(low * HEIGHT_LINES_PER_LABEL / HEIGHT_LABEL_DAM)),
-                  int(np.floor(high * HEIGHT_LINES_PER_LABEL / HEIGHT_LABEL_DAM)) + 1)
-    levels_dam = k * HEIGHT_LABEL_DAM / HEIGHT_LINES_PER_LABEL
-    return levels_dam, levels_dam[k % HEIGHT_LINES_PER_LABEL == 0]
+def line_levels(low, high, label_step, per_label):
+    """Levels of per_label lines per label_step between low and high, and the labelled ones (the multiples of
+    label_step)."""
+    k = np.arange(int(np.ceil(low * per_label / label_step)),
+                  int(np.floor(high * per_label / label_step)) + 1)
+    values = k * label_step / per_label
+    return values, values[k % per_label == 0]
 
 
-def stack_colorbars(ax, tp_cax, wind_cax):
-    """Place the two colorbar axes right of the map axes, the T' bar on the upper TP_BAR_SHARE of the frame
-    height, the wind bar on the rest below a small gap, both with the width and distance of the T' bar."""
-    frame, bar = ax.get_position(), tp_cax.get_position()
-    gap = BAR_GAP_SHARE * frame.height
-    tp_height = TP_BAR_SHARE * (frame.height - gap)
-    tp_cax.set_position([bar.x0, frame.y1 - tp_height, bar.width, tp_height])
-    wind_cax.set_position([bar.x0, frame.y0, bar.width, frame.height - gap - tp_height])
+def place_colorbars(panels, caxes):
+    """Set each colorbar axes of a row to BAR_WIDTH_SHARE of the width of its panel, centred on it."""
+    for cax, panel in zip(caxes, panels):
+        box, row = panel.get_position(), cax.get_position()
+        width = BAR_WIDTH_SHARE * box.width
+        cax.set_position([box.x0 + (box.width - width) / 2.0, row.y0, width, row.height])
 
 
-def build_figure(tp, area, spec, projection, frame, base):
-    """Figure with the T' mesh (see-through in its white bin), coastlines, graticule, colourbars, note and
-    corner labels (the wind bar has its own wind_colours(), so no contourf changes its norm); returns them."""
+def fit_width(fig, panels):
+    """Lay the figure out and change its width until the aspect-locked maps of a row fill their cells (up to
+    SETTLE_PASSES times, to within FIT_TOLERANCE_IN)."""
+    for _ in range(SETTLE_PASSES):
+        fig.draw_without_rendering()
+        width, height = fig.get_size_inches()
+        change = 0.0
+        for ax in panels[:COLUMNS]:
+            cell, used = ax.get_position(original=True), ax.get_position()
+            room = (cell.height - used.height) * used.width / used.height
+            change += (used.width - cell.width + room) * width
+        if abs(change) < FIT_TOLERANCE_IN:
+            return
+        fig.set_size_inches(width + change, height)
+
+
+def map_panel(fig, cell, projection, frame, area, graticule_labels):
+    """Map axes of the frame in a grid cell with coastlines and the graticule, labelled on the given edges."""
     ccrs = import_cartopy()
-    map_height = FIGURE_WIDTH_IN * MAP_WIDTH_FRACTION * (frame[3] - frame[2]) / (frame[1] - frame[0])
-    fig = plt.figure(layout="constrained", dpi=figure.DPI,
-                     figsize=(FIGURE_WIDTH_IN, NOTE_HEIGHT_IN + map_height))
-    grid = fig.add_gridspec(1, 2, width_ratios=(1.0, COLORBAR_WIDTH_RATIO))
-    ax = fig.add_subplot(grid[0, 0], projection=projection)
+    ax = fig.add_subplot(cell, projection=projection)
     ax.set_xlim(frame[0], frame[1])
     ax.set_ylim(frame[2], frame[3])
-    first = coloured_only(tp.isel(time=0).values, spec["levels"])
-    mesh = ax.pcolormesh(tp["longitude"], tp["latitude"], first, shading="nearest",
-                         transform=ccrs.PlateCarree(), cmap=spec["cmap"], norm=figure.colour_norm(spec),
-                         rasterized=True, zorder=1)
     ax.coastlines(**COAST_KW)
     west, east, south, north = box_bounds(area, 0.0)
-    gl = ax.gridlines(draw_labels=GRATICULE_LABELS, crs=ccrs.PlateCarree(),
+    gl = ax.gridlines(draw_labels=graticule_labels, crs=ccrs.PlateCarree(),
                       xlocs=figure.step_ticks(west, east, GRATICULE_DEG),
                       ylocs=figure.step_ticks(south, north, GRATICULE_DEG), **GRATICULE_KW)
     gl.xlabel_style, gl.ylabel_style = dict(GRATICULE_LABEL_STYLE), dict(GRATICULE_LABEL_STYLE)
-    tp_cax, wind_cax = fig.add_subplot(grid[0, 1]), fig.add_subplot(grid[0, 1])
-    figure.add_colorbar(tp_cax, spec)
-    cmap, norm = wind_colours()
-    fig.colorbar(ScalarMappable(norm, cmap), cax=wind_cax, extend="max", extendfrac=WIND_EXTEND_FRAC,
-                 label=WIND_LABEL, ticks=WIND_LEVELS)
-    figure.add_note(ax, NOTE)
-    fig.align_ylabels([tp_cax, wind_cax])
-    texts = (TITLE, f"init {base:{TIME_FORMAT}}", "")
-    corners = [style.add_corner_label(ax, text, x=x, y=y, inset_pt=CORNER_INSET_PT)
-               for text, (x, y) in zip(texts, CORNER_ANCHORS)]
-    for label in corners:
+    return ax
+
+
+def add_bar(fig, cax, name, spec, location):
+    """Colorbar of a bar row entry in cax: the T' bar for "tp", else the fill of the named overlay."""
+    if name == "tp":
+        figure.add_colorbar(cax, spec, location=location)
+        return
+    overlay = OVERLAYS[name]
+    cmap, norm = fill_colours(overlay)
+    fig.colorbar(ScalarMappable(norm, cmap), cax=cax, location=location, extend=overlay["extend"],
+                 extendfrac=overlay["extendfrac"], label=overlay["label"], ticks=overlay["bins"],
+                 format="{x:g}")
+
+
+def build_figure(tp_grids, area, spec, projection, frame, base):
+    """Figure of the four panels with a T' mesh (see-through in its white bin) in the panels that have one,
+    a row of colourbars above and one below them (each with its own colormap and norm) and the corner
+    labels; returns the figure, panels, meshes by panel, corner labels by panel and the colourbar rows."""
+    ccrs = import_cartopy()
+    map_height = FIGURE_WIDTH_IN * MAP_WIDTH_FRACTION * (frame[3] - frame[2]) / (frame[1] - frame[0])
+    fig = plt.figure(layout="constrained", dpi=figure.DPI,
+                     figsize=(FIGURE_WIDTH_IN, 2 * (BAND_HEIGHT_IN + map_height)))
+    grid = fig.add_gridspec(4, COLUMNS, height_ratios=(COLORBAR_HEIGHT_IN, map_height, map_height,
+                                                       COLORBAR_HEIGHT_IN), **GRID_SPACE)
+    panels = [map_panel(fig, grid[1 + k // COLUMNS, k % COLUMNS], projection, frame, area, p["graticule"])
+              for k, p in enumerate(PANELS)]
+    meshes = {}
+    for k, (ax, panel) in enumerate(zip(panels, PANELS)):
+        if panel["tp"]:
+            first = coloured_only(tp_grids[panel["tp"]].isel(time=0).values, spec["levels"])
+            meshes[k] = ax.pcolormesh(tp_grids[panel["tp"]]["longitude"], tp_grids[panel["tp"]]["latitude"],
+                                      first, shading="nearest", transform=ccrs.PlateCarree(),
+                                      cmap=spec["cmap"], norm=figure.colour_norm(spec), rasterized=True,
+                                      zorder=1)
+    bars = []
+    for location, row, names in BAR_ROWS:
+        caxes = [fig.add_subplot(grid[row, c]) for c in range(COLUMNS)]
+        for cax, name in zip(caxes, names):
+            add_bar(fig, cax, name, spec, location)
+        fig.align_xlabels(caxes)
+        bars.append(caxes)
+    corners = [[style.add_corner_label(ax, text, x=CORNER_ANCHORS[side][0], y=CORNER_ANCHORS[side][1],
+                                       inset_pt=CORNER_INSET_PT)
+                for side, text in (("left", panel["left"]), ("right", right_text(panel["right"], base, 0)))
+                if text]
+               for ax, panel in zip(panels, PANELS)]
+    for label in (label for labels in corners for label in labels):
         label.set_math_fontfamily(LABEL_MATH_FONT)
-    return fig, ax, mesh, corners, (tp_cax, wind_cax)
+    return fig, panels, meshes, corners, bars
 
 
 def drop_hidden_labels(lines, ax, corners, renderer):
@@ -356,21 +502,96 @@ def drop_hidden_labels(lines, ax, corners, renderer):
             del lines.labelXYs[k]
 
 
-def draw_overlays(ax, layers, i, corners, renderer):
-    """The T' lines, 300 hPa wind speed fills and geopotential height lines of time i, contoured in map
-    coordinates, their labels kept only where fully visible; returns the contour sets."""
-    cmap, norm = layers["wind"]
-    xp, yp, speed, height = layers["pl"]
-    xt, yt, tp_values = layers["tp"]
-    wind = ax.contourf(xp, yp, speed[i], levels=WIND_LEVELS, cmap=cmap, norm=norm, extend="max",
-                       zorder=WIND_ZORDER)
-    lines = ax.contour(xp, yp, height[i], levels=layers["height_levels"], **HEIGHT_KW)
-    for label in ax.clabel(lines, levels=layers["height_labelled"], **HEIGHT_LABEL_KW):
-        label.set_path_effects(LABEL_HALO)
-    drop_hidden_labels(lines, ax, corners, renderer)
-    tp_lines = ax.contour(xt, yt, wrap_columns(tp_values[i], layers["tp_lon"])[0], levels=layers["tp_levels"],
-                          colors=layers["tp_colours"], **TP_LINE_KW)
-    return [tp_lines, wind, lines]
+def overlay_layer(path, overlay, projection, frame):
+    """Projected grid of a panel's netcdf file with the fill field (NaN outside the frame) and its bins and
+    colours, the line field and levels, the labelled ones and widths, and the wind components of the barbs,
+    each only where the overlay has them."""
+    with xr.open_dataset(path) as opened:
+        ds = opened.load()
+    lon = ds["longitude"].values
+    wrapped = wrap_columns(ds[overlay["fill"] or overlay["lines"]].values[0], lon)[1]
+    x, y = projected_grid(wrapped, ds["latitude"].values, projection)
+    outside = ~inside_frame(x, y, frame)
+    layer = {"x": x, "y": y, "fill": None, "lines": None, "barbs": None}
+    if overlay["fill"]:
+        fill = wrap_columns(ds[overlay["fill"]].values, lon)[0]
+        layer["fill"] = {"values": np.where(outside, np.nan, fill), "bins": overlay["bins"],
+                         "colours": fill_colours(overlay), "extend": overlay["extend"]}
+    if overlay["lines"]:
+        lines = np.where(outside, np.nan, wrap_columns(ds[overlay["lines"]].values, lon)[0])
+        values, labelled = line_levels(float(np.nanmin(lines)), float(np.nanmax(lines)),
+                                       overlay["label_step"], overlay["per_label"])
+        thin, thick = LINE_WIDTHS_PT
+        layer["lines"] = {"field": lines, "levels": values, "labelled": labelled,
+                          "widths": np.where(np.isin(values, labelled), thick, thin)}
+    if overlay["barbs"]:
+        layer["barbs"] = barb_grid(ds, overlay["barbs"], projection, frame)
+    return layer
+
+
+def barb_grid(ds, components, projection, frame):
+    """Map coordinates (x, y) of BARB_COLUMNS regular cell centres across the frame, and the wind components
+    of the dataset at them for all times (bilinear), rotated to map directions; returns x, y, u, v."""
+    ccrs = import_cartopy()
+    rows = round(BARB_COLUMNS * (frame[3] - frame[2]) / (frame[1] - frame[0]))
+    centres = [np.linspace(low, high, n, endpoint=False) + (high - low) / n / 2.0
+               for low, high, n in ((frame[0], frame[1], BARB_COLUMNS), (frame[2], frame[3], rows))]
+    x, y = np.meshgrid(*centres)
+    lonlat = ccrs.PlateCarree().transform_points(projection, x, y)
+    points = {"longitude": xr.DataArray(lonlat[..., 0], dims=("row", "column")),
+              "latitude": xr.DataArray(lonlat[..., 1], dims=("row", "column"))}
+    u, v = (ds[c].interp(**points).transpose("time", "row", "column").values for c in components)
+    lon, lat = (np.broadcast_to(lonlat[..., k], u.shape) for k in (0, 1))
+    u, v = (a.reshape(u.shape) for a in projection.transform_vectors(
+        ccrs.PlateCarree(), *(a.reshape(u.shape[0], -1) for a in (lon, lat, u, v))))
+    return x, y, u, v
+
+
+def tp_layer(tp, spec, projection):
+    """Projected grid, T' values, line levels and line colours of a T' array for its contour lines."""
+    x, y = projected_grid(wrap_columns(tp.values[0], tp["longitude"].values)[1], tp["latitude"].values,
+                          projection)
+    return {"x": x, "y": y, "values": tp.values, "lon": tp["longitude"].values, "levels": spec["levels"],
+            "colours": level_colours(spec)}
+
+
+def draw_overlay(ax, layer, i, corners, renderer):
+    """The fill, the black lines and the wind barbs of time i of a panel (each where it has them),
+    contoured in map coordinates, line labels kept only where fully visible; returns the artists."""
+    artists = []
+    if layer["fill"]:
+        fill = layer["fill"]
+        cmap, norm = fill["colours"]
+        artists.append(ax.contourf(layer["x"], layer["y"], fill["values"][i], levels=fill["bins"], cmap=cmap,
+                                   norm=norm, extend=fill["extend"], zorder=WIND_ZORDER))
+    if layer["lines"]:
+        lines = layer["lines"]
+        contours = ax.contour(layer["x"], layer["y"], lines["field"][i], levels=lines["levels"],
+                              linewidths=lines["widths"], **LINE_KW)
+        for label in ax.clabel(contours, levels=lines["labelled"], **LINE_LABEL_KW):
+            label.set_path_effects(LABEL_HALO)
+        drop_hidden_labels(contours, ax, corners, renderer)
+        artists.append(contours)
+    if layer["barbs"]:
+        x, y, u, v = layer["barbs"]
+        artists.append(ax.barbs(x, y, u[i], v[i], **BARB_KW))
+    return artists
+
+
+def draw_panel(ax, layers, i, corners, renderer):
+    """The T' lines (where the panel has a T' layer) and the overlay of time i of a panel; returns the
+    artists."""
+    artists = draw_overlay(ax, layers["overlay"], i, corners, renderer)
+    tp = layers["tp"]
+    if tp:
+        artists.append(ax.contour(tp["x"], tp["y"], wrap_columns(tp["values"][i], tp["lon"])[0],
+                                  levels=tp["levels"], colors=tp["colours"], **TP_LINE_KW))
+    return artists
+
+
+def right_text(kind, base, step):
+    """Text of a panel's top-right label: the run's initialisation time, the valid time of a step, or none."""
+    return {"init": f"init {base:{TIME_FORMAT}}", "valid": valid_text(base, step), None: ""}[kind]
 
 
 def valid_text(base, step):
@@ -391,41 +612,37 @@ def map_file(base, area, step):
 
 
 def draw_maps(cfg, datasets):
-    """One PNG per time of the netcdf files, from one figure whose T' mesh, overlays and valid-time
+    """One PNG per time of the netcdf files, from one figure whose T' meshes, overlays and valid-time
     label are updated per step; returns the paths."""
     base = mars.base_time(cfg)
-    with xr.open_dataset(datasets["tp"]) as opened:
-        tp = opened["tp"].load()
+    tps = {}
+    for name in TP_LEVELS:
+        with xr.open_dataset(datasets[name]) as opened:
+            tps[name] = opened["tp"].load()
     projection, frame = map_frame(cfg["area"])
-    with xr.open_dataset(datasets["pl300"]) as opened:
-        pl = opened.load()
     spec = map_spec()
-    speed, pl_lon = wrap_columns(pl["ws"].values, pl["longitude"].values)
-    height, _ = wrap_columns(pl["gh"].values, pl["longitude"].values)
-    xp, yp = projected_grid(pl_lon, pl["latitude"].values, projection)
-    outside = ~inside_frame(xp, yp, frame)
-    speed, height = np.where(outside, np.nan, speed), np.where(outside, np.nan, height)
-    line_levels, labelled_levels = height_levels(float(np.nanmin(height)), float(np.nanmax(height)))
-    steps = ((tp["time"].values - np.datetime64(base)) / np.timedelta64(1, "h")).astype(int)
-    tp_lon = tp["longitude"].values
-    tp_values = tp.values
-    xt, yt = projected_grid(wrap_columns(tp_values[0], tp_lon)[1], tp["latitude"].values, projection)
-    layers = {"wind": wind_colours(), "pl": (xp, yp, speed, height), "tp": (xt, yt, tp_values),
-              "tp_lon": tp_lon, "height_levels": line_levels, "height_labelled": labelled_levels,
-              "tp_levels": spec["levels"], "tp_colours": level_colours(spec)}
+    layers = [{"overlay": overlay_layer(datasets[p["overlay"]], OVERLAYS[p["overlay"]], projection, frame),
+               "tp": tp_layer(tps[p["tp"]], spec, projection) if p["tp"] else None} for p in PANELS]
+    steps = ((tps["tp"]["time"].values - np.datetime64(base)) / np.timedelta64(1, "h")).astype(int)
 
-    outputs, overlays = [], []
-    with plt.style.context(style.STYLE_SHEET):
-        fig, ax, mesh, corners, colorbars = build_figure(tp, cfg["area"], spec, projection, frame, base)
+    outputs, artists = [], []
+    with plt.style.context([style.STYLE_SHEET, MAP_RC]):
+        fig, panels, meshes, corners, bars = build_figure(tps, cfg["area"], spec, projection, frame, base)
         try:
+            fit_width(fig, panels)
             renderer = figure.freeze_layout(fig, SETTLE_PASSES)
-            stack_colorbars(ax, *colorbars)
+            for k, row in enumerate(bars):
+                place_colorbars(panels[k * COLUMNS:(k + 1) * COLUMNS], row)
             for i, step in enumerate(steps):
-                for contours in overlays:
-                    contours.remove()
-                mesh.set_array(coloured_only(tp_values[i], spec["levels"]))
-                corners[2].set_text(valid_text(base, int(step)))
-                overlays = draw_overlays(ax, layers, i, corners, renderer)
+                for artist in artists:
+                    artist.remove()
+                artists = []
+                for k, (ax, panel) in enumerate(zip(panels, PANELS)):
+                    if k in meshes:
+                        meshes[k].set_array(coloured_only(tps[panel["tp"]].values[i], spec["levels"]))
+                    if panel["right"] == "valid":
+                        corners[k][-1].set_text(valid_text(base, int(step)))
+                    artists += draw_panel(ax, layers[k], i, corners[k], renderer)
                 outputs.append(map_file(base, cfg["area"], int(step)))
                 figure.save_atomic(fig, outputs[-1])
         finally:
@@ -446,7 +663,7 @@ def make_movie(pngs, out):
 
 
 def make(base, area, last_step):
-    """Unless both netcdf files are current, download the missing GRIB files of a run and convert them; then
+    """Unless the netcdf files are current, download the missing GRIB files of a run and convert them; then
     draw all maps and the movie."""
     mars.require_packages(MAP_PACKAGES, "maps")
     cfg = maps_config(base, area, last_step)

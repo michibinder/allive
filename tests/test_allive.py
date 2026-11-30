@@ -106,7 +106,7 @@ def test_flight_plan_to_track(tmp_path):
 
 def test_forecast_request(monkeypatch):
     """Steps bracket the grid, the config of a fixed track is as expected, the base follows the embargo,
-    the maps requests are three kinds per day chunk."""
+    the maps requests are ten kinds per chunk of 24 steps."""
     assert ifs.forecast_steps(5, 7) == [5, 6, 7]
     assert ifs.forecast_steps(89, 91) == [89, 90, 93]
     assert ifs.forecast_steps(145, 146) == [144, 150]
@@ -126,8 +126,8 @@ def test_forecast_request(monkeypatch):
     assert ifs.default_base(first_valid) == BASE
     base = dt.datetime(2026, 11, 28, 12)
     map_cfg = maps.maps_config(base, maps.DEFAULT_AREA, maps.DEFAULT_LAST_STEP)
-    assert map_cfg["parallel"] == 15
-    assert map_cfg["step_chunks"] == [(0, 23), (24, 47), (48, 71), (72, 95), (96, 120)]
+    assert map_cfg["parallel"] == mars.MAX_PARALLEL
+    assert map_cfg["step_chunks"] == [(0, 23), (24, 47), (48, 71), (72, 105), (108, 210), (216, 240)]
     assert cli.map_area("85.0/-35/45/15") == "85/-35/45/15"
     for bad in ("85/-35/45/200", "45/-35/85/15", "85/-35/-10/15"):
         with pytest.raises(argparse.ArgumentTypeError):
@@ -138,7 +138,7 @@ def test_forecast_request(monkeypatch):
             cli.last_step(bad)
     pytest.importorskip("cartopy")
     requests = maps.map_requests(map_cfg)
-    assert len(requests) == 15
+    assert len(requests) == 60
     common = {"class": "od", "stream": "oper", "expver": "1", "type": "fc", "date": "2026-11-28",
               "time": "12", "levtype": "pl", "area": "86.5/-93/40.5/70"}
     steps = "24/25/26/27/28/29/30/31/32/33/34/35/36/37/38/39/40/41/42/43/44/45/46/47"
@@ -148,8 +148,17 @@ def test_forecast_request(monkeypatch):
         "t63": {"levelist": "1", "param": "130", "grid": "0.1/0.1", "truncation": "63",
                 "intgrid": "O1280"},
         "uvz300": {"levelist": "300", "param": "129/131/132", "grid": "0.25/0.25"},
+        "uv850": {"levelist": "850", "param": "131/132", "grid": "0.25/0.25"},
+        "msl": {"levtype": "sfc", "param": "151", "grid": "0.25/0.25"},
+        "full10": {"levelist": "10", "param": "130", "grid": "0.1/0.1", "truncation": "none",
+                   "intgrid": "O1280"},
+        "t63_10": {"levelist": "10", "param": "130", "grid": "0.1/0.1", "truncation": "63",
+                   "intgrid": "O1280"},
+        "uvz1": {"levelist": "1", "param": "129/131/132", "grid": "0.25/0.25"},
+        "uv150": {"levelist": "150", "param": "131/132", "grid": "0.25/0.25"},
+        "pv2": {"levtype": "pv", "levelist": "2000", "param": "129", "grid": "0.25/0.25"},
     }
-    for (req, target), (kind, keywords) in zip(requests[3:6], expected.items()):
+    for (req, target), (kind, keywords) in zip(requests[10:20], expected.items(), strict=True):
         assert req == {**common, **keywords, "step": steps}
         assert target.endswith(f"/ifs_t1hPa_85_-50_45_30_26112812-{kind}-s024-047.grb")
     assert maps.download_box("90/-180/60/180", 0.25) == "90/-180/48/179.75"

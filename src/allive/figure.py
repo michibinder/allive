@@ -605,10 +605,11 @@ def draw_waypoints(ax, waypoints, view):
             for k in order]
 
 
-def add_colorbar(cax, spec):
-    """Vertical colorbar of a curtain row in the axes beside its profile panel, also without data."""
+def add_colorbar(cax, spec, location=None):
+    """Colorbar of a field spec in cax, also without data: vertical with ticks on the right (beside a
+    profile panel), or oriented and ticked by location."""
     cb = cax.figure.colorbar(ScalarMappable(colour_norm(spec), spec["cmap"]), cax=cax, extend="both",
-                             format=spec.get("cbar_format"))
+                             format=spec.get("cbar_format"), location=location)
     cb.set_label(spec["cbar"])
     cb.set_ticks(spec.get("cbar_ticks", step_ticks(*spec["clim"], spec["step"])))
 
