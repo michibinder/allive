@@ -29,7 +29,7 @@ allive keeps everything except the flight plans in one directory:
 |---|---|
 | `figures/` | the quicklooks: `allive_<plan>_<departure>.png`, without a flight plan `allive_<first profile>.png` |
 | `alima/<first profile>/` | byte-exact copy of the live files of each flight |
-| `figures/maps/tp1hPa_<run>/` | the maps of `allive maps`: one PNG per forecast step and one MP4 |
+| `figures/maps/nawaves_<YYYYMMDD>_<HH>/` | the maps of `allive maps`: one PNG per forecast step and one MP4 |
 | `ifs/` | IFS downloads: `ifs_<plan>_<N_W_S_E>_s<steps>_<run>-ml.nc` and `-ml-p.nc`, `ifs_t1hPa_<N_W_S_E>_<run>-tp.nc`, `-tp10hPa.nc`, `-1hPa.nc`, `-300hPa.nc`, `-msl850hPa.nc` and `-2pvu-150hPa.nc` of `allive maps`, the GRIB files, request logs |
 
 The directory is `$ALLIVE_DATA` if that is set. Otherwise it is `data/` in this repository (for an
@@ -75,13 +75,12 @@ allive maps --base 2026-11-27T12 --area 85/-50/45/30 --last-step 120
   the forecast run.
 - `maps` draws flight-planning maps of an IFS run, one PNG per forecast step from +0 h to the first step
   of the IFS grid at or after `--last-step` (default 240 h, the whole run: 125 maps, hourly to +90 h,
-  3-hourly to +144 h, 6-hourly beyond) in `figures/maps/tp1hPa_<YYYYMMDDHH>/`
-  (`tp1hPa_<YYYYMMDDHH>_<N_W_S_E>/`
-  for another area than the default), and one MP4 of them, `tp1hPa_<YYYYMMDDHH>.mp4` (with the area suffix
+  3-hourly to +144 h, 6-hourly beyond) in `figures/maps/nawaves_<YYYYMMDD>_<HH>/`
+  (`nawaves_<YYYYMMDD>_<HH>_<N_W_S_E>/` for another area than the default; the PNGs are
+  `nawaves_<YYYYMMDD>_<HH>_<step>h.png`), and one MP4 of them, `nawaves_<YYYYMMDD>_<HH>.mp4` (with the area suffix
   likewise) in the same folder (4 frames per second, one frame per map, H.264, CRF 26, yuv420p, a keyframe
-  every 2 s). Each map has four panels of the same size, projection and frame in two rows with small gaps
-  (the figure width is fitted to the maps, so the columns are no further apart than the graticule labels
-  need): a (top left) the height of the dynamical tropopause (the 2 PVU surface) with 150 hPa wind barbs, b
+  every 2 s). Each map has four panels of the same size, projection and frame in two rows, as far apart
+  as the columns (the figure width is fitted to the maps, and nothing lies between the panels): a (top left) the height of the dynamical tropopause (the 2 PVU surface) with 150 hPa wind barbs, b
   (top right) the temperature perturbation T′ = T − T63 at 1 hPa with 1 hPa geopotential height lines, c
   (bottom left) the mean sea level pressure over the 850 hPa wind speed, d (bottom right) T′
   at 10 hPa over the 300 hPa wind with 300 hPa geopotential height lines. T is the full-resolution field and
@@ -94,11 +93,12 @@ allive maps --base 2026-11-27T12 --area 85/-50/45/30 --last-step 120
   then cut (`FRAME_CUTS`): its bottom edge crosses the central meridian at 49°N and its bottom-right corner
   is at 16°E (the right edge reaches about 70°E at 69°N). The MARS area is the box around that frame,
   rounded outward to 0.5° (default `86.5/-93/40.5/70`; with the pole inside the frame up to 90°N and the
-  full circle of longitudes). All panels have black coastlines (0.8 pt) and a 10° graticule, labelled on the
-  outer edges only: the top
-  and the outer side of the top panels, the bottom and the outer side of the bottom panels. Panel a draws
-  the 2 PVU height z / g in km as an opaque fill (levels 1, 3, 5, 7, 7.5 to 12 in 0.5 km steps, 13, 15, 17,
-  19, 21 km; blue for a low, red for a high tropopause; the first and last colour beyond the ends), and on
+  full circle of longitudes). All panels have black coastlines (0.8 pt) and a 10° graticule, labelled inside the
+  frame, 8 pt in like the corner boxes, on the outer side of every panel and along the bottom of the
+  bottom panels (none along the top, where the corner boxes are). Panel a draws
+  the 2 PVU height z / g in km as an opaque fill (3 to 19 km in 1 km
+  bins in the colours of mapy's terrain colour map, blue for a low through green and pale yellow to brown
+  and maroon for a high tropopause; the first and last colour beyond the ends), and on
   top the 150 hPa wind as black barbs in m/s (half barb 5, full barb 10, flag 50 m/s) on a regular grid in
   map space, 28 across the panel (cell centres; the winds are interpolated to them and rotated to map
   directions once per run). Panel c draws, from bottom to top, the 850 hPa wind speed filled in
@@ -108,19 +108,20 @@ allive maps --base 2026-11-27T12 --area 85/-50/45/30 --last-step 120
   draw, from bottom to top, the T′ fill (in d over the 300 hPa wind speed in opaque "Greys" greys, 50 to
   70 m/s in 5 m/s bins, open above, which shows through the see-through white T′ bin, −1..1 K, so the wind
   shows only where T′ is weak and never changes the T′ colours; b has no wind fill); thin T′ contour lines
-  (0.3 pt) at every colour boundary in the colour of the bin beyond the line, darkened to 70 %; and the
-  geopotential height as black lines (0.35 pt): in b every 8 dam (five per 40 dam), labelled every 40 dam,
-  in d every 2.5 dam (four per 10 dam), labelled every 10 dam; the labelled ones twice as thick (0.7 pt).
+  (0.2 pt) at every colour boundary in the colour of the bin beyond the line, darkened to 70 %; and the
+  geopotential height as black lines (0.25 pt): in b every 8 dam (five per 40 dam), labelled every 40 dam,
+  in d every 2.5 dam (four per 10 dam), labelled every 10 dam; the labelled ones twice as thick (0.5 pt).
   The line labels are 7 pt with a white halo; a label is dropped where it would be cut by the frame or hidden by a
   corner box. The T′ colours are one per bin, taken from the quicklook's wave colour map: the blue bins
   evenly from its dark end to 0.34 (so the innermost, −1.5..−1 K, is a visible light blue rather than its
   near-white lavender), the yellow-red bins evenly from 0.6 (pale goldenrod) to its dark red end. Bins:
   -16, -12, -8, -6, -4, -3, -2, -1.5, -1 | 1, 1.5, 2, 3, 4, 6, 8, 12, 16 K (white between ±1 K, open
-  beyond ±16 K), shared by b and d. There are four colourbars, each 80 % as wide as its panel and centred
+  beyond ±16 K), shared by b and d. There are four colourbars, each attached to its panel (`make_axes`, so
+  the layout keeps them clear of the panels), 80 % as wide as it including the end triangles and centred
   on it, all the same thickness, every level ticked: above the top row the 2 PVU height bar (above a) and
   the T′ bar (above b, for b and d), ticks and labels on top; below the bottom row the 850 hPa wind bar
-  (below c) and the 300 hPa wind bar (below d), ticks and labels below. Corner labels and colourbar text
-  are 13 pt, graticule labels 9 pt. There is no other text in the figure than boxed labels in the panel
+  (below c) and the 300 hPa wind bar (below d), ticks and labels below. Corner labels, colourbar text and
+  graticule labels are 13 pt. There is no other text in the figure than boxed labels in the panel
   corners, 8 pt from the frame edges, top left of every panel ("2 PVU height, 150 hPa wind", "1 hPa: T′,
   z", "MSLP", "10 hPa: T′ | 300 hPa: wind, z"), the
   initialisation time of the run top right of a ("init Mon 30 Nov 2026 00 UTC") and the valid time with the

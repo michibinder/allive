@@ -8,6 +8,7 @@ import numpy as np
 import xarray as xr
 from matplotlib import patheffects, pyplot as plt
 from matplotlib.cm import ScalarMappable
+from matplotlib.colorbar import make_axes
 from matplotlib.colors import LinearSegmentedColormap, ListedColormap, from_levels_and_colors, to_rgba
 from matplotlib.path import Path as OutlinePath
 
@@ -17,6 +18,7 @@ from allive.utc import utc_now
 DEFAULT_AREA = "85/-50/45/30"
 DEFAULT_LAST_STEP = 240
 NAME_PREFIX = "ifs_t1hPa"
+MAP_PREFIX = "nawaves"
 CHUNK_STEPS = 24
 REQUEST_FIXED = {"type": "fc"}
 KINDS = {
@@ -62,7 +64,7 @@ TP_CENTRE = (1.0, 1.0, 1.0, 1.0)
 TP_COLOURS = [*style.wave_cmap()(np.linspace(*TP_NEGATIVE_SPAN, TP_BINS_PER_SIDE)), TP_CENTRE,
               *style.wave_cmap()(np.linspace(*TP_POSITIVE_SPAN, TP_BINS_PER_SIDE))]
 TP_CMAP = ListedColormap(TP_COLOURS, name="tp_bins").with_extremes(under=TP_COLOURS[0], over=TP_COLOURS[-1])
-TP_LINE_KW = {"linewidths": 0.3, "zorder": 2.5}
+TP_LINE_KW = {"linewidths": 0.2, "zorder": 2.5}
 TP_LINE_SHADE = 0.7
 LEVEL_NUDGE = 1e-6
 WIND_LEVELS = tuple(float(v) for v in range(50, 71, 5))
@@ -79,15 +81,14 @@ LOW_WIND_ANCHORS = ("#EDEFD2", "#D7E9C3", "#BDE1BB", "#96D2B8", "#7CC7BA", "#63B
 LOW_WIND_OVER = "#5A1450"
 LOW_WIND_COLOURS = (*map(tuple, LinearSegmentedColormap.from_list("low_wind", LOW_WIND_ANCHORS)(
     np.linspace(0.0, 1.0, len(LOW_WIND_LEVELS) - 1))), to_rgba(LOW_WIND_OVER))
-TROPO_LEVELS = (1.0, 3.0, 5.0, 7.0, 7.5, 8.0, 8.5, 9.0, 9.5, 10.0, 10.5, 11.0, 11.5, 12.0, 13.0, 15.0, 17.0,
-                19.0, 21.0)
-TROPO_ANCHORS = ("#102CF0", "#3375F4", "#50AFF6", "#6DEBFB", "#74F9D2", "#74F99F", "#74F870", "#75F94D",
-                 "#8BFB4D", "#AEFA4E", "#DAFC51", "#FBEF50", "#F3B63F", "#DA792E", "#CE3827")
-TROPO_RAMP = LinearSegmentedColormap.from_list("tropopause", TROPO_ANCHORS)(
+TROPO_LEVELS = tuple(float(v) for v in range(3, 20))
+TERRAIN_STOPS = ((0.0, "#2351b7"), (0.05, "#1175db"), (0.1, "#00acc4"), (0.22, "#0fce68"), (0.45, "#fefd98"),
+                 (0.65, "peru"), (0.8, "sienna"), (1.0, "maroon"))
+TROPO_RAMP = LinearSegmentedColormap.from_list("terrain", TERRAIN_STOPS)(
     np.linspace(0.0, 1.0, len(TROPO_LEVELS) - 1))
 TROPO_COLOURS = tuple(map(tuple, (TROPO_RAMP[0], *TROPO_RAMP, TROPO_RAMP[-1])))
 TROPO_LABEL = "2 PVU height / km"
-TROPO_EXTEND_FRAC = 0.03
+TROPO_EXTEND_FRAC = 0.05
 BARB_COLUMNS = 28
 BARB_KW = {"length": 5.5, "linewidth": 0.5, "color": "black", "zorder": 3.5}
 LOW_WIND_LABEL = r"850 hPa wind / m$\,$s$^{-1}$"
@@ -98,6 +99,7 @@ HEIGHT_1HPA_LINES_PER_LABEL = 5
 MSL_LABEL_HPA = 4
 MSL_LINES_PER_LABEL = 2
 LINE_WIDTHS_PT = (0.35, 0.7)
+HEIGHT_LINE_WIDTHS_PT = (0.25, 0.5)
 LINE_KW = {"colors": "black", "zorder": 3}
 LINE_LABEL_KW = {"fmt": "%d", "fontsize": 7, "inline": False}
 LABEL_HALO = [patheffects.withStroke(linewidth=2.0, foreground="white")]
@@ -105,26 +107,26 @@ OVERLAYS = {
     "tropo": {"bins": TROPO_LEVELS, "colours": TROPO_COLOURS, "label": TROPO_LABEL, "fill": "height",
               "extend": "both", "extendfrac": TROPO_EXTEND_FRAC, "lines": None, "barbs": ("u", "v")},
     "pl1": {"fill": None, "lines": "gh", "label_step": HEIGHT_1HPA_LABEL_DAM,
-            "per_label": HEIGHT_1HPA_LINES_PER_LABEL, "barbs": None},
+            "per_label": HEIGHT_1HPA_LINES_PER_LABEL, "widths": HEIGHT_LINE_WIDTHS_PT, "barbs": None},
     "low": {"bins": LOW_WIND_LEVELS, "colours": LOW_WIND_COLOURS, "label": LOW_WIND_LABEL, "fill": "ws",
             "extend": "max", "extendfrac": LOW_WIND_EXTEND_FRAC, "lines": "msl", "label_step": MSL_LABEL_HPA,
-            "per_label": MSL_LINES_PER_LABEL, "barbs": None},
+            "per_label": MSL_LINES_PER_LABEL, "widths": LINE_WIDTHS_PT, "barbs": None},
     "pl300": {"bins": WIND_LEVELS, "colours": WIND_COLOURS, "label": WIND_LABEL, "fill": "ws",
               "extend": "max", "extendfrac": WIND_EXTEND_FRAC, "lines": "gh",
               "label_step": HEIGHT_300HPA_LABEL_DAM, "per_label": HEIGHT_300HPA_LINES_PER_LABEL,
-              "barbs": None},
+              "widths": HEIGHT_LINE_WIDTHS_PT, "barbs": None},
 }
 PANELS = (
     {"overlay": "tropo", "tp": None, "left": "2 PVU height, 150 hPa wind", "right": "init",
-     "graticule": {"top": "y", "left": ["x", "y"]}},
+     "graticule": {"left": ["x", "y"]}},
     {"overlay": "pl1", "tp": "tp", "left": "1 hPa: T\N{PRIME}, z", "right": "valid",
-     "graticule": {"top": "y", "right": ["x", "y"]}},
+     "graticule": {"right": ["x", "y"]}},
     {"overlay": "low", "tp": None, "left": "MSLP", "right": None,
      "graticule": {"bottom": "x", "left": ["x", "y"]}},
     {"overlay": "pl300", "tp": "tp10", "left": "10 hPa: T\N{PRIME} | 300 hPa: wind, z", "right": None,
      "graticule": {"bottom": "x", "right": ["x", "y"]}},
 )
-BAR_ROWS = (("top", 0, ("tropo", "tp")), ("bottom", 3, ("low", "pl300")))
+BAR_ROWS = (("top", ("tropo", "tp")), ("bottom", ("low", "pl300")))
 COLUMNS = 2
 FIGURE_WIDTH_IN = 17.8
 MAP_WIDTH_FRACTION = 0.48
@@ -132,18 +134,21 @@ BAND_HEIGHT_IN = 0.6
 GRID_SPACE = {"wspace": 0.0, "hspace": 0.0}
 COLORBAR_HEIGHT_IN = 0.2
 BAR_WIDTH_SHARE = 0.8
+BAR_ASPECT = BAR_WIDTH_SHARE * FIGURE_WIDTH_IN * MAP_WIDTH_FRACTION / COLORBAR_HEIGHT_IN
+BAR_PAD = 0.02
 TEXT_PT = 13.0
 MAP_RC = {"font.size": TEXT_PT, "axes.labelsize": TEXT_PT, "xtick.labelsize": TEXT_PT,
           "ytick.labelsize": TEXT_PT}
+CORNER_INSET_PT = style.PANEL_LABEL_PAD_PT
 GRATICULE_DEG = 10.0
 GRATICULE_KW = {"linewidth": 0.4, "color": "0.4", "alpha": 0.7, "linestyle": "-", "x_inline": False,
-                "y_inline": False, "rotate_labels": False, "zorder": 5}
-GRATICULE_LABEL_STYLE = {"size": 9, "color": "black", "path_effects": LABEL_HALO}
+                "y_inline": False, "rotate_labels": False, "xpadding": -CORNER_INSET_PT,
+                "ypadding": -CORNER_INSET_PT, "zorder": 5}
+GRATICULE_LABEL_STYLE = {"size": TEXT_PT, "color": "black", "path_effects": LABEL_HALO}
 COAST_KW = {"resolution": "50m", "linewidth": 0.8, "color": "black", "zorder": 4}
 OUTLINE_POINTS = 200
 SETTLE_PASSES = 12
 FIT_TOLERANCE_IN = 0.005
-CORNER_INSET_PT = style.PANEL_LABEL_PAD_PT
 CORNER_ANCHORS = {"left": (0.0, 1.0), "right": (1.0, 1.0)}
 MOVIE_FPS = 4
 MOVIE_CRF = 26
@@ -404,14 +409,6 @@ def line_levels(low, high, label_step, per_label):
     return values, values[k % per_label == 0]
 
 
-def place_colorbars(panels, caxes):
-    """Set each colorbar axes of a row to BAR_WIDTH_SHARE of the width of its panel, centred on it."""
-    for cax, panel in zip(caxes, panels):
-        box, row = panel.get_position(), cax.get_position()
-        width = BAR_WIDTH_SHARE * box.width
-        cax.set_position([box.x0 + (box.width - width) / 2.0, row.y0, width, row.height])
-
-
 def fit_width(fig, panels):
     """Lay the figure out and change its width until the aspect-locked maps of a row fill their cells (up to
     SETTLE_PASSES times, to within FIT_TOLERANCE_IN)."""
@@ -457,15 +454,14 @@ def add_bar(fig, cax, name, spec, location):
 
 def build_figure(tp_grids, area, spec, projection, frame, base):
     """Figure of the four panels with a T' mesh (see-through in its white bin) in the panels that have one,
-    a row of colourbars above and one below them (each with its own colormap and norm) and the corner
-    labels; returns the figure, panels, meshes by panel, corner labels by panel and the colourbar rows."""
+    a colourbar attached above each top panel and below each bottom one (each with its own colormap and
+    norm) and the corner labels; returns the figure, panels, meshes by panel and corner labels by panel."""
     ccrs = import_cartopy()
     map_height = FIGURE_WIDTH_IN * MAP_WIDTH_FRACTION * (frame[3] - frame[2]) / (frame[1] - frame[0])
     fig = plt.figure(layout="constrained", dpi=figure.DPI,
                      figsize=(FIGURE_WIDTH_IN, 2 * (BAND_HEIGHT_IN + map_height)))
-    grid = fig.add_gridspec(4, COLUMNS, height_ratios=(COLORBAR_HEIGHT_IN, map_height, map_height,
-                                                       COLORBAR_HEIGHT_IN), **GRID_SPACE)
-    panels = [map_panel(fig, grid[1 + k // COLUMNS, k % COLUMNS], projection, frame, area, p["graticule"])
+    grid = fig.add_gridspec(len(BAR_ROWS), COLUMNS, **GRID_SPACE)
+    panels = [map_panel(fig, grid[k // COLUMNS, k % COLUMNS], projection, frame, area, p["graticule"])
               for k, p in enumerate(PANELS)]
     meshes = {}
     for k, (ax, panel) in enumerate(zip(panels, PANELS)):
@@ -475,13 +471,12 @@ def build_figure(tp_grids, area, spec, projection, frame, base):
                                       first, shading="nearest", transform=ccrs.PlateCarree(),
                                       cmap=spec["cmap"], norm=figure.colour_norm(spec), rasterized=True,
                                       zorder=1)
-    bars = []
-    for location, row, names in BAR_ROWS:
-        caxes = [fig.add_subplot(grid[row, c]) for c in range(COLUMNS)]
+    for k, (location, names) in enumerate(BAR_ROWS):
+        caxes = [make_axes(ax, location=location, shrink=BAR_WIDTH_SHARE, aspect=BAR_ASPECT, pad=BAR_PAD)[0]
+                 for ax in panels[k * COLUMNS:(k + 1) * COLUMNS]]
         for cax, name in zip(caxes, names):
             add_bar(fig, cax, name, spec, location)
         fig.align_xlabels(caxes)
-        bars.append(caxes)
     corners = [[style.add_corner_label(ax, text, x=CORNER_ANCHORS[side][0], y=CORNER_ANCHORS[side][1],
                                        inset_pt=CORNER_INSET_PT)
                 for side, text in (("left", panel["left"]), ("right", right_text(panel["right"], base, 0)))
@@ -489,7 +484,7 @@ def build_figure(tp_grids, area, spec, projection, frame, base):
                for ax, panel in zip(panels, PANELS)]
     for label in (label for labels in corners for label in labels):
         label.set_math_fontfamily(LABEL_MATH_FONT)
-    return fig, panels, meshes, corners, bars
+    return fig, panels, meshes, corners
 
 
 def drop_hidden_labels(lines, ax, corners, renderer):
@@ -521,7 +516,7 @@ def overlay_layer(path, overlay, projection, frame):
         lines = np.where(outside, np.nan, wrap_columns(ds[overlay["lines"]].values, lon)[0])
         values, labelled = line_levels(float(np.nanmin(lines)), float(np.nanmax(lines)),
                                        overlay["label_step"], overlay["per_label"])
-        thin, thick = LINE_WIDTHS_PT
+        thin, thick = overlay["widths"]
         layer["lines"] = {"field": lines, "levels": values, "labelled": labelled,
                           "widths": np.where(np.isin(values, labelled), thick, thin)}
     if overlay["barbs"]:
@@ -602,7 +597,7 @@ def valid_text(base, step):
 def map_stamp(base, area):
     """File stem shared by the maps folder and the movie of a run, with the area unless it is the default."""
     suffix = "" if area == DEFAULT_AREA else "_" + area.replace("/", "_")
-    return f"tp1hPa_{base:%Y%m%d%H}{suffix}"
+    return f"{MAP_PREFIX}_{base:%Y%m%d_%H}{suffix}"
 
 
 def map_file(base, area, step):
@@ -627,12 +622,10 @@ def draw_maps(cfg, datasets):
 
     outputs, artists = [], []
     with plt.style.context([style.STYLE_SHEET, MAP_RC]):
-        fig, panels, meshes, corners, bars = build_figure(tps, cfg["area"], spec, projection, frame, base)
+        fig, panels, meshes, corners = build_figure(tps, cfg["area"], spec, projection, frame, base)
         try:
             fit_width(fig, panels)
             renderer = figure.freeze_layout(fig, SETTLE_PASSES)
-            for k, row in enumerate(bars):
-                place_colorbars(panels[k * COLUMNS:(k + 1) * COLUMNS], row)
             for i, step in enumerate(steps):
                 for artist in artists:
                     artist.remove()
