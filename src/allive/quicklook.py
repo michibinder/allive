@@ -6,7 +6,7 @@ from pathlib import Path
 
 import numpy as np
 
-from allive.figure import FIELDS, cell_edges, contour_key, finite_profiles, render
+from allive.figure import FIELDS, cell_edges, contour_key, finite_profiles, render, tp_filter_of
 from allive.filters import DEFAULT_TP_FILTER, TP_FILTERS
 from allive.ifs import downloaded_config, flight_config, virtual_curtains
 from allive.mars import netcdf_files
@@ -22,7 +22,7 @@ TIME_MARGIN = 0.02
 MEASURED_LEAD_S = 1800.0
 DEFAULT_ZLIM_KM = (20.0, 85.0)
 DEFAULT_WATCH_S = 60.0
-DEFAULT_PANELS = ("t", "tp", "w", "u", "v")
+DEFAULT_PANELS = ("t", "tp", "tpt", "u", "v")
 
 
 def to_primes(curtain, tp_filter, mark_s):
@@ -38,7 +38,8 @@ def panel_layers(curtains, ifs, panels, tp_filter, mark_s):
         spec = FIELDS[key]
         sources = {"IFS": ifs[IFS_VARIABLES[spec["file"]]] if ifs else None,
                    "ALIMA": curtains[spec["file"]]}
-        shown = {source: to_primes(curtain, tp_filter, mark_s) if spec["primes"] else curtain
+        name = tp_filter_of(spec, tp_filter)
+        shown = {source: to_primes(curtain, name, mark_s) if spec["primes"] else curtain
                  for source, curtain in sources.items() if curtain is not None}
         layers[key] = {source: curtain for source, curtain in shown.items()
                        if np.isfinite(curtain["data"]).any()}

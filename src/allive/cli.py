@@ -89,10 +89,11 @@ def add_plot_parser(commands):
                    metavar=("ZMIN_KM", "ZMAX_KM"),
                    help="altitude limits in km (default: {:g} {:g})".format(*quicklook.DEFAULT_ZLIM_KM))
     p.add_argument("--panels", nargs="+", choices=list(FIELDS), default=quicklook.DEFAULT_PANELS,
-                   help="panel rows from top to bottom (t, tp, w, u, v)")
+                   help="panel rows from top to bottom (t, tp, tpt, w, u, v; tpt is T' high-passed in time)")
     p.add_argument("--tp-filter", choices=list(TP_FILTERS), default=DEFAULT_TP_FILTER,
-                   help="how T' is computed: vertical Butterworth high-pass, or the mean profile of each "
-                   "leg between two waypoints removed (default: %(default)s)")
+                   help="how T' of the tp row is computed: vertical Butterworth high-pass, the mean profile "
+                   "of each leg between two waypoints removed, or temporal Butterworth high-pass "
+                   "(default: %(default)s)")
     p.add_argument("--above-aircraft", action="store_true",
                    help="height grid starts at each profile's aircraft altitude, not at sea level")
     p.add_argument("--flight", type=readable_plan, metavar="PLAN",

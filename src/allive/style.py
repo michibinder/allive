@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 from cmcrameri import cm as crameri_cm
 from matplotlib import rcParams
-from matplotlib.colors import LinearSegmentedColormap
+from matplotlib.colors import LinearSegmentedColormap, ListedColormap
 from matplotlib.transforms import Bbox
 
 STYLE_SHEET = Path(__file__).with_name("allive.mplstyle")
@@ -18,6 +18,9 @@ LABEL_BOX_ROUND = {"boxstyle": f"round,pad={LABEL_BOX_PAD}", "lw": 0.67, "faceco
 VIK_WHITE_WIDTH = 0.14
 VIK_WHITE_PLATEAU = 0.04
 VIK_WHITE_N = 256
+WAVE_NEGATIVE_SPAN = (0.0, 0.34)
+WAVE_POSITIVE_SPAN = (0.6, 1.0)
+WAVE_CENTRE = (1.0, 1.0, 1.0, 1.0)
 
 
 def add_panel_label(ax, label, pad_pt=PANEL_LABEL_PAD_PT):
@@ -64,6 +67,15 @@ def wave_cmap():
               (0.48, "white"), (0.52, "white"), (0.6, "palegoldenrod"), (0.75, "goldenrod"),
               (0.85, "indianred"), (1.0, "darkred")]
     return LinearSegmentedColormap.from_list("wave", colors=colors, N=256)
+
+
+def wave_bins_cmap(levels):
+    """One wave colour per bin of symmetric levels, white between the two inner ones; the outermost colours
+    also below and above the levels."""
+    per_side = len(levels) // 2 - 1
+    colours = [*wave_cmap()(np.linspace(*WAVE_NEGATIVE_SPAN, per_side)), WAVE_CENTRE,
+               *wave_cmap()(np.linspace(*WAVE_POSITIVE_SPAN, per_side))]
+    return ListedColormap(colours, name="tp_bins").with_extremes(under=colours[0], over=colours[-1])
 
 
 def vik_white_cmap():

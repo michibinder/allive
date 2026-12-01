@@ -19,9 +19,10 @@ from allive.utc import time_clusters, utc_datetime
 
 TEMP_CLIM = (180.0, 300.0)
 TEMP_CMAP = "turbo"
-PERT_LEVELS = (-32.0, -16.0, -8.0, -4.0, -2.0, -1.0, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0)
-PERT_CBAR_TICKS = (-16.0, -4.0, -1.0, 1.0, 4.0, 16.0)
-PERT_CMAP = style.wave_cmap()
+PERT_LEVELS = (-32.0, -24.0, -16.0, -12.0, -8.0, -6.0, -4.0, -3.0, -2.0, -1.5, -1.0, 1.0, 1.5, 2.0, 3.0,
+               4.0, 6.0, 8.0, 12.0, 16.0, 24.0, 32.0)
+PERT_CBAR_TICKS = (-32.0, -8.0, -2.0, 2.0, 8.0, 32.0)
+PERT_CMAP = style.wave_bins_cmap(PERT_LEVELS)
 PROF_LW = 1.1
 CURSOR_KW = {"color": "black", "lw": 1.8, "ls": "--", "zorder": 5}
 MAX_PROFILE_WIDTH_S = 300.0
@@ -83,15 +84,17 @@ ADIABAT_LABEL_GAP_PT = 2.0
 CONTOUR_KW = {"colors": "0.55", "linewidths": 0.6, "alpha": 0.6, "negative_linestyles": "dashed",
               "zorder": 2}
 WIND_CMAP = style.vik_white_cmap()
+TP_SPEC = {"file": "T.txt",
+           "cbar": r"$T'$ / K", "cmap": PERT_CMAP, "clim": (PERT_LEVELS[0], PERT_LEVELS[-1]),
+           "levels": PERT_LEVELS, "cbar_ticks": PERT_CBAR_TICKS, "step": 16.0,
+           "primes": True, "zero_line": False, "adiabat": False, "curtain": True,
+           "contours": (1.0, "K (T′)")}
 FIELDS = {
     "t": {"file": "T.txt", "label": "temperature", "cbar": "temperature / K",
           "cmap": TEMP_CMAP, "clim": TEMP_CLIM, "step": 20.0, "primes": False, "zero_line": False,
           "adiabat": True, "curtain": True, "contours": (10.0, "K (T)")},
-    "tp": {"file": "T.txt",
-           "cbar": r"$T'$ / K", "cmap": PERT_CMAP, "clim": (PERT_LEVELS[0], PERT_LEVELS[-1]),
-           "levels": PERT_LEVELS, "cbar_ticks": PERT_CBAR_TICKS, "step": 16.0,
-           "primes": True, "zero_line": False, "adiabat": False, "curtain": True,
-           "contours": (1.0, "K (T′)")},
+    "tp": TP_SPEC,
+    "tpt": {**TP_SPEC, "primes": "temporal"},
     "w": {"file": "w.txt", "label": r"$\mathbf{w}$", "cbar": r"$w$ / m$\,$s$^{-1}$",
           "cmap": WIND_CMAP, "clim": (-4.0, 4.0), "step": 2.0, "primes": False,
           "zero_line": True, "adiabat": False, "curtain": True, "contours": (0.2, "m/s (w)")},
@@ -100,6 +103,11 @@ FIELDS = {
     "v": {"file": "v.txt", "label": r"$\mathbf{v}$ / m$\,$s$^{\mathbf{-1}}$", "clim": (-100.0, 100.0),
           "step": 50.0, "primes": False, "curtain": False},
 }
+
+
+def tp_filter_of(spec, tp_filter):
+    """Name of the T' filter of a field spec: its fixed one, else the one chosen with --tp-filter."""
+    return spec["primes"] if isinstance(spec["primes"], str) else tp_filter
 
 
 def cell_edges(time_s):
@@ -165,8 +173,8 @@ def has_contours(spec, panel):
 
 def contour_key(layers):
     """Note lines that explain the IFS contour lines of the rows that draw them."""
-    steps = ["{:g} {}".format(*FIELDS[key]["contours"]) for key, panel in layers.items()
-             if has_contours(FIELDS[key], panel)]
+    steps = list(dict.fromkeys("{:g} {}".format(*FIELDS[key]["contours"]) for key, panel in layers.items()
+                               if has_contours(FIELDS[key], panel)))
     return [f"grey lines: IFS in steps of {', '.join(steps)}"] if steps else []
 
 
@@ -713,7 +721,7 @@ def draw_row(panels, key, panel, view, wind):
     else:
         draw_wind_row(panels[0], wind["rows"][key], wind, spec, key == wind["legend_row"])
     draw_cursor(panels[0], view)
-    label = TP_FILTERS[view["tp_filter"]]["label"] if spec["primes"] else spec["label"]
+    label = TP_FILTERS[tp_filter_of(spec, view["tp_filter"])]["label"] if spec["primes"] else spec["label"]
     style.add_corner_label(panels[0], label, x=CURTAIN_LABEL_X)
     panels[0].set_ylabel("altitude / km")
     return adiabats

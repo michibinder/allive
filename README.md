@@ -3,9 +3,9 @@
 Real-time quicklook of the ALIMA lidar on HALO (alima-live).
 
 allive reads the profiles the instrument sends to the ground during a flight and draws them as
-time–height curtains (temperature, T′, vertical wind) and as wind profiles (zonal, meridional).
-Given the flight plan, it adds the IFS forecast along the planned track as a virtual lidar, so the
-forecast is on the figure ahead of the aircraft.
+time–height curtains (temperature, T′ high-passed in the vertical and in time; vertical wind on
+request) and as wind profiles (zonal, meridional). Given the flight plan, it adds the IFS forecast
+along the planned track as a virtual lidar, so the forecast is on the figure ahead of the aircraft.
 
 ## Install
 
@@ -146,8 +146,8 @@ Further options of `plot`:
 
 | option | effect |
 |---|---|
-| `--panels t tp w u v` | rows from top to bottom (default: all five) |
-| `--tp-filter butterworth\|leg-mean` | how T′ is computed: Butterworth high-pass (default) or the mean profile of each leg removed; the figure then gets the file name suffix `_leg-mean` |
+| `--panels t tp tpt u v` | rows from top to bottom (default: these five; `w` is also available) |
+| `--tp-filter butterworth\|leg-mean\|temporal` | how T′ of the `tp` row is computed: vertical Butterworth high-pass (default), the mean profile of each leg removed, or the temporal Butterworth high-pass; the figure then gets the file name suffix `_leg-mean` or `_temporal` |
 | `--hours H` | only the last H hours |
 | `--zlim A B` | altitude range in km (default: 20 85) |
 | `--time HH:MM` or ISO | cursor and profile time (default: newest profile, else take-off + 30 min) |
@@ -159,12 +159,21 @@ Further options of `plot`:
 - The time axis starts 30 min before the first profile with valid values (without one: at the start of
   the track) and ends at the end of the track or at the newest such profile, whichever is later. All
   rows show 20–85 km altitude unless `--zlim` is given.
-- The rows T, T′ and w are curtains: a time–height panel, a narrow panel with the profiles at the
-  cursor (IFS green, ALIMA red), and a colorbar. IFS is drawn first and ALIMA on top of it. T′ is the
-  temperature after a 5th-order Butterworth high-pass in the vertical with a cutoff of 15 km, for ALIMA
-  and IFS alike. With `--tp-filter leg-mean`, T′ is instead the temperature minus the mean profile of
-  its leg, where the waypoint marks split each curtain into legs, again for ALIMA and IFS alike. Its
-  colour scale is logarithmic: one colour per doubling from 1 to 32 K, white below 1 K.
+- The rows T, T′, T′ (τ < 45 min, λx ≲ 600 km) and w are curtains: a time–height panel, a narrow panel
+  with the profiles at the cursor (IFS green, ALIMA red), and a colorbar. IFS is drawn first and ALIMA
+  on top of it. T′ is the temperature after a 5th-order Butterworth high-pass in the vertical with a
+  cutoff of 15 km, for ALIMA and IFS alike. With `--tp-filter leg-mean`, T′ is instead the temperature
+  minus the mean profile of its leg, where the waypoint marks split each curtain into legs, again for
+  ALIMA and IFS alike. Its colour scale is logarithmic with two bins per doubling, ±1, 1.5, 2, 3, 4,
+  6, 8, 12, 16, 24 and 32 K, white between ±1 K, one colour per bin as in the maps (since 1 December
+  2026; before, one bin per doubling). The row T′ (τ < 45 min, λx ≲ 600 km) is the temperature after a
+  5th-order Butterworth high-pass in time at each height, with a cutoff of 600 km at an assumed
+  aircraft speed of 220 m/s (about 45 min), on a regular grid spanning each stretch of valid values at
+  about the median profile spacing, split at gaps longer than the cutoff period, for ALIMA and IFS
+  alike. It has the same colour scale as T′. Near the newest profile the filter lacks the later half
+  of its window, so the values there change as profiles come in; above about 65 km the measured values
+  are dominated by profile-to-profile noise. It replaced the w row in the default on 1 December 2026,
+  because the vertical-wind mode is not run.
 - The colour scales are fixed, and the x ranges of the profile panels equal them: T 180–300 K, T′ ±32 K,
   w ±4 m/s. Figures of different flights therefore compare directly, and the axes do not change when
   the measurements come in. A profile that leaves the range runs off the panel edge, and one wholly

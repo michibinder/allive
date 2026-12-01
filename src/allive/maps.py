@@ -9,7 +9,7 @@ import xarray as xr
 from matplotlib import patheffects, pyplot as plt
 from matplotlib.cm import ScalarMappable
 from matplotlib.colorbar import make_axes
-from matplotlib.colors import LinearSegmentedColormap, ListedColormap, from_levels_and_colors, to_rgba
+from matplotlib.colors import LinearSegmentedColormap, from_levels_and_colors, to_rgba
 from matplotlib.path import Path as OutlinePath
 
 from allive import figure, ifs, levels, mars, paths, style
@@ -57,13 +57,7 @@ LABEL_MATH_FONT = "stix"
 TP_LABEL = r"$T' = T - T_{63}$ / K"
 MAP_LEVELS = (-16.0, -12.0, -8.0, -6.0, -4.0, -3.0, -2.0, -1.5, -1.0, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0,
               12.0, 16.0)
-TP_BINS_PER_SIDE = len(MAP_LEVELS) // 2 - 1
-TP_NEGATIVE_SPAN = (0.0, 0.34)
-TP_POSITIVE_SPAN = (0.6, 1.0)
-TP_CENTRE = (1.0, 1.0, 1.0, 1.0)
-TP_COLOURS = [*style.wave_cmap()(np.linspace(*TP_NEGATIVE_SPAN, TP_BINS_PER_SIDE)), TP_CENTRE,
-              *style.wave_cmap()(np.linspace(*TP_POSITIVE_SPAN, TP_BINS_PER_SIDE))]
-TP_CMAP = ListedColormap(TP_COLOURS, name="tp_bins").with_extremes(under=TP_COLOURS[0], over=TP_COLOURS[-1])
+TP_CMAP = style.wave_bins_cmap(MAP_LEVELS)
 TP_LINE_KW = {"linewidths": 0.2, "zorder": 2.5}
 TP_LINE_SHADE = 0.7
 LEVEL_NUDGE = 1e-6
