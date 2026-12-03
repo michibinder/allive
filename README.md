@@ -159,15 +159,15 @@ Further options of `plot`:
 - The time axis starts 30 min before the first profile with valid values (without one: at the start of
   the track) and ends at the end of the track or at the newest such profile, whichever is later. All
   rows show 20–85 km altitude unless `--zlim` is given.
-- The rows T, T′, T′ (mean within 300 km removed) and w are curtains: a time–height panel, a narrow panel
+- The rows T, T′, T′ (T − T̄<sub>r 300 km</sub>) and w are curtains: a time–height panel, a narrow panel
   with the profiles at the cursor (IFS green, ALIMA red), and a colorbar. IFS is drawn first and ALIMA on
   top of it. T′ is the temperature after a 5th-order Butterworth high-pass in the vertical with a cutoff
   of 15 km, for ALIMA and IFS alike. With `--tp-filter leg-mean`, T′ is instead the temperature minus the
   mean profile of its leg, where the waypoint marks split each curtain into legs, again for ALIMA and IFS
   alike. Its colour scale is logarithmic with two bins per doubling, ±1, 1.5, 2, 3, 4, 6, 8, 12, 16, 24
   and 32 K, white between ±1 K, one colour per bin as in the maps (since 1 December 2026; before, one bin
-  per doubling). The row T′ (mean within 300 km removed) is the temperature minus, at each height, the
-  mean over all profiles of the curtain within 300 km (great circle) of the profile, itself included,
+  per doubling). The row T′ (T − T̄<sub>r 300 km</sub>) is the temperature minus, at each height, the mean
+  over all profiles of the curtain within 300 km (great circle) of the profile, itself included,
   independent of time: a running mean over 600 km on a straight leg, and after a turn the profiles of the
   previous leg within the radius count too. Heights with fewer than 10 values in the radius stay blank, as
   do profiles without a position, for ALIMA and IFS alike. It has the same colour scale as T′. Near the

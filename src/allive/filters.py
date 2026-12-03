@@ -14,7 +14,8 @@ TP_FILTERS = {
                  "label": r"$\mathbf{T'}$ (leg mean removed)"},
     "radius": {"primes": lambda curtain, mark_s: radius_primes(curtain["data"], curtain["lon"],
                                                                curtain["lat"]),
-               "label": rf"$\mathbf{{T'}}$ (mean within {RADIUS_KM:.0f} km removed)"},
+               "label": rf"$\mathbf{{T'}}$ ($\mathbf{{T}} - \overline{{\mathbf{{T}}}}_{{\mathbf{{r}}\,"
+                        rf"\mathbf{{{RADIUS_KM:.0f}\,km}}}}$)"},
 }
 DEFAULT_TP_FILTER = next(iter(TP_FILTERS))
 
