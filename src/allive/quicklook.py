@@ -12,7 +12,8 @@ from allive.ifs import downloaded_config, flight_config, virtual_curtains
 from allive.mars import netcdf_files
 from allive.paths import figure_dir
 from allive.stream import (VALID_RANGE, archive, build_curtain, describe, fetch_all, flight_profiles,
-                           flight_stamp, is_url, measured_fixes, newest_profile, parse_profiles)
+                           flight_stamp, is_url, measured_fixes, newest_profile, parse_profiles,
+                           without_turns)
 from allive.track import (TRACK_KEYS, TRACK_STEP_S, merge_fixes, planned_track, read_flight_plan,
                           route_progress, waypoint_marks)
 from allive.utc import log_utc, utc_datetime, utc_seconds
@@ -22,7 +23,7 @@ TIME_MARGIN = 0.02
 MEASURED_LEAD_S = 1800.0
 DEFAULT_ZLIM_KM = (20.0, 85.0)
 DEFAULT_WATCH_S = 60.0
-DEFAULT_PANELS = ("t", "tp", "tpt", "u", "v")
+DEFAULT_PANELS = ("t", "tp", "tpr", "u", "v")
 
 
 def to_primes(curtain, tp_filter, mark_s):
@@ -160,12 +161,15 @@ def process(payloads, args):
     planned = planned_track(plan, args.departure, args.speed, TRACK_STEP_S) if plan else None
     if planned is not None:
         parsed = flight_profiles(parsed, planned)
-    curtains = {name: build_curtain(parsed[name], valid, args.above_aircraft)
+    fixes = measured_fixes(parsed)
+    screened, in_turns = without_turns(parsed, fixes)
+    curtains = {name: build_curtain(screened[name], valid, args.above_aircraft)
                 for name, valid in VALID_RANGE.items()}
     if not args.ifs_only:
         for name in VALID_RANGE:
-            log_utc(describe(name, parsed[name], curtains[name]))
-    fixes = measured_fixes(parsed)
+            log_utc(describe(name, screened[name], curtains[name]))
+        if in_turns:
+            log_utc(f"T.txt: {in_turns} profiles flown in turns dropped")
     progress = route_progress(plan, fixes, args.departure, args.speed) if plan and fixes else None
     track, ifs, note = flight_data(args, plan, planned, fixes, progress)
     waypoints = waypoint_marks(plan, fixes, progress, args.departure, args.speed)

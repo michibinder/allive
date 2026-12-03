@@ -94,7 +94,7 @@ FIELDS = {
           "cmap": TEMP_CMAP, "clim": TEMP_CLIM, "step": 20.0, "primes": False, "zero_line": False,
           "adiabat": True, "curtain": True, "contours": (10.0, "K (T)")},
     "tp": TP_SPEC,
-    "tpt": {**TP_SPEC, "primes": "temporal"},
+    "tpr": {**TP_SPEC, "primes": "radius"},
     "w": {"file": "w.txt", "label": r"$\mathbf{w}$", "cbar": r"$w$ / m$\,$s$^{-1}$",
           "cmap": WIND_CMAP, "clim": (-4.0, 4.0), "step": 2.0, "primes": False,
           "zero_line": True, "adiabat": False, "curtain": True, "contours": (0.2, "m/s (w)")},

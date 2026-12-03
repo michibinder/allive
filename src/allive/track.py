@@ -21,6 +21,8 @@ MIN_LEG_M = 2000.0
 MIN_TURN_DEG = 35.0
 MIN_TURN_ALTITUDE_M = 7000.0
 TURN_MERGE_S = 600.0
+TURN_LOOKBACK_S = 120.0
+MAX_TURN_DEG = 15.0
 UNPLANNED_LABEL = "•"
 FLIGHT_PLAN_SUFFIXES = (".ftml", ".kml")
 
@@ -163,16 +165,33 @@ def course_change(before, after):
     return np.abs((after - before + 180.0) % 360.0 - 180.0)
 
 
-def measured_turns(fixes):
-    """Fixes (time, lon, lat) where the aircraft started to turn: course changes above MIN_TURN_DEG at
-    cruise altitude, those within TURN_MERGE_S of the previous one merged into it."""
+def thinned_fixes(fixes):
+    """Indices of the fixes that lie at least MIN_LEG_M from the previously kept one, the first included."""
     keep = [0]
     for i in range(1, fixes["time"].size):
         last = keep[-1]
         leg = GEOD.inv(fixes["lon"][last], fixes["lat"][last], fixes["lon"][i], fixes["lat"][i])[2]
         if leg >= MIN_LEG_M:
             keep.append(i)
-    keep = np.array(keep)
+    return np.array(keep)
+
+
+def turning(times, fixes):
+    """True for every time within TURN_LOOKBACK_S after fixes whose course changes add up to more than
+    MAX_TURN_DEG (the changes at the fixes thinned by thinned_fixes)."""
+    keep = thinned_fixes(fixes)
+    lon, lat = fixes["lon"][keep], fixes["lat"][keep]
+    course = GEOD.inv(lon[:-1], lat[:-1], lon[1:], lat[1:])[0]
+    change = course_change(course[:-1], course[1:])
+    vertex_s = fixes["time"][keep[1:-1]]
+    recent = (vertex_s >= times[:, None] - TURN_LOOKBACK_S) & (vertex_s <= times[:, None])
+    return recent @ change > MAX_TURN_DEG
+
+
+def measured_turns(fixes):
+    """Fixes (time, lon, lat) where the aircraft started to turn: course changes above MIN_TURN_DEG at
+    cruise altitude, those within TURN_MERGE_S of the previous one merged into it."""
+    keep = thinned_fixes(fixes)
     lon, lat = fixes["lon"][keep], fixes["lat"][keep]
     course = GEOD.inv(lon[:-1], lat[:-1], lon[1:], lat[1:])[0]
     change = course_change(course[:-1], course[1:])

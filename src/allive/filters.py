@@ -1,10 +1,10 @@
 import numpy as np
 from scipy import signal
 
+from allive.track import GEOD
+
 VERT_CUTOFF_KM = 15.0
-HORIZ_CUTOFF_KM = 600.0
-ASSUMED_SPEED_MS = 220.0
-TIME_CUTOFF_S = HORIZ_CUTOFF_KM * 1000.0 / ASSUMED_SPEED_MS
+RADIUS_KM = 300.0
 BW_ORDER = 5
 MIN_FILTER_POINTS = 10
 TP_FILTERS = {
@@ -12,53 +12,41 @@ TP_FILTERS = {
                     "label": rf"$\mathbf{{T'}}$ ($\boldsymbol{{\lambda_z}} <$ {VERT_CUTOFF_KM:.0f} km)"},
     "leg-mean": {"primes": lambda curtain, mark_s: leg_mean_primes(curtain["data"], curtain["time"], mark_s),
                  "label": r"$\mathbf{T'}$ (leg mean removed)"},
-    "temporal": {"primes": lambda curtain, mark_s: temporal_primes(curtain["data"], curtain["time"]),
-                 "label": rf"$\mathbf{{T'}}$ ($\boldsymbol{{\tau}} <$ {TIME_CUTOFF_S / 60.0:.0f} min, "
-                          rf"$\boldsymbol{{\lambda_x}} \lesssim$ {HORIZ_CUTOFF_KM:.0f} km)"},
+    "radius": {"primes": lambda curtain, mark_s: radius_primes(curtain["data"], curtain["lon"],
+                                                               curtain["lat"]),
+               "label": rf"$\mathbf{{T'}}$ (mean within {RADIUS_KM:.0f} km removed)"},
 }
 DEFAULT_TP_FILTER = next(iter(TP_FILTERS))
-
-
-def highpass(values, cutoff_fraction):
-    """Butterworth high-pass of a uniformly spaced finite 1-D array, cutoff as a fraction of the Nyquist
-    frequency, the array mirrored in front of itself against edge effects."""
-    b, a = signal.butter(BW_ORDER, cutoff_fraction, btype="high")
-    mirrored = np.append(np.flip(values), values)
-    return signal.filtfilt(b, a, mirrored)[values.size:]
 
 
 def vertical_primes(data, dz_m):
     """T' of a (time, z) field: vertical Butterworth high-pass, cutoff VERT_CUTOFF_KM, rounded to the
     precision of data; profiles with fewer than MIN_FILTER_POINTS values are blanked."""
     fs = 1.0 / (dz_m / 1000.0)
-    cutoff_fraction = (1.0 / VERT_CUTOFF_KM) / (0.5 * fs)
+    b, a = signal.butter(BW_ORDER, (1.0 / VERT_CUTOFF_KM) / (0.5 * fs), btype="high")
     primes = np.full(data.shape, np.nan)
     for row, profile in zip(primes, data):
         valid = ~np.isnan(profile)
         if valid.sum() >= MIN_FILTER_POINTS:
-            row[valid] = highpass(profile[valid], cutoff_fraction).astype(data.dtype)
+            mirrored = np.append(np.flip(profile[valid]), profile[valid])
+            row[valid] = signal.filtfilt(b, a, mirrored)[valid.sum():].astype(data.dtype)
     return primes
 
 
-def temporal_primes(data, time_s):
-    """T' of a (time, z) field: temporal Butterworth high-pass at each height, cutoff TIME_CUTOFF_S, on a
-    regular grid spanning each segment at about the median profile spacing; split at gaps longer than the
-    cutoff, segments with fewer than MIN_FILTER_POINTS grid points stay NaN."""
-    primes = np.full(data.shape, np.nan)
-    if time_s.size < 2:
-        return primes
-    step = np.median(np.diff(time_s))
-    for column, out in zip(data.T, primes.T):
-        valid = np.flatnonzero(~np.isnan(column))
-        gaps = np.flatnonzero(np.diff(time_s[valid]) > TIME_CUTOFF_S) + 1
-        for segment in np.split(valid, gaps) if valid.size else ():
-            times = time_s[segment]
-            grid = np.linspace(times[0], times[-1], int(round((times[-1] - times[0]) / step)) + 1)
-            if grid.size >= MIN_FILTER_POINTS:
-                spacing = grid[1] - grid[0]
-                filtered = highpass(np.interp(grid, times, column[segment]), 2.0 * spacing / TIME_CUTOFF_S)
-                out[segment] = np.interp(times, grid, filtered).astype(data.dtype)
-    return primes
+def radius_primes(data, lon, lat):
+    """T' of a (time, z) field: each value minus the mean of that height over all profiles within RADIUS_KM
+    of its position (itself included); NaN with fewer than MIN_FILTER_POINTS values or without position."""
+    located = np.isfinite(lon) & np.isfinite(lat)
+    lon0, lat0 = np.where(located, lon, 0.0), np.where(located, lat, 0.0)
+    row, column = np.indices((lon.size, lon.size))
+    distance_m = GEOD.inv(lon0[row], lat0[row], lon0[column], lat0[column])[2]
+    near = ((distance_m <= RADIUS_KM * 1000.0) & located[:, None] & located).astype(float)
+    finite = np.isfinite(data)
+    count = near @ finite
+    with np.errstate(invalid="ignore", divide="ignore"):
+        mean = (near @ np.where(finite, data, 0.0)) / count
+    background = np.where(count >= MIN_FILTER_POINTS, mean, np.nan)
+    return (data - background).astype(data.dtype)
 
 
 def leg_mean_primes(data, time_s, mark_s):

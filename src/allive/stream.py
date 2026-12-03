@@ -140,7 +140,9 @@ def build_curtain(raw, valid, above_aircraft):
     for i, (values, z_src) in enumerate(zip(raw["values"], heights)):
         bad = ~np.isfinite(values) | (values == 0.0) | (values < valid[0]) | (values > valid[1])
         data[i] = regrid(z_src, np.where(bad, np.nan, values), z)
-    return {"time": raw["time"], "z": z, "dz": dz, "data": data}
+    where = located(raw)
+    return {"time": raw["time"], "lon": np.where(where, raw["lon"], np.nan),
+            "lat": np.where(where, raw["lat"], np.nan), "z": z, "dz": dz, "data": data}
 
 
 def height_range_km(curtain):
@@ -153,6 +155,12 @@ def height_range_km(curtain):
     return z.min(), z.max()
 
 
+def take(raw, index):
+    """The profiles of a file at the given indices."""
+    return {key: [value[i] for i in index] if isinstance(value, list) else value[index]
+            for key, value in raw.items()}
+
+
 def in_window(raw, start_s, end_s):
     """The profiles of a file between two times, or None when there are none."""
     if raw is None:
@@ -160,8 +168,16 @@ def in_window(raw, start_s, end_s):
     keep = np.flatnonzero((raw["time"] >= start_s) & (raw["time"] <= end_s))
     if keep.size == 0:
         return None
-    return {key: [value[i] for i in keep] if isinstance(value, list) else value[keep]
-            for key, value in raw.items()}
+    return take(raw, keep)
+
+
+def without_turns(parsed, fixes):
+    """(parsed without the T.txt profiles flown in turns, their number); unchanged without fixes."""
+    raw = parsed["T.txt"]
+    if fixes is None or raw is None:
+        return parsed, 0
+    keep = np.flatnonzero(~track.turning(raw["time"], fixes))
+    return {**parsed, "T.txt": take(raw, keep) if keep.size else None}, raw["time"].size - keep.size
 
 
 def profile_count(parsed):

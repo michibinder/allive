@@ -97,6 +97,11 @@ def test_flight_plan_to_track(tmp_path):
     places = np.c_[plan_data["lon"], plan_data["lat"]][np.r_[1:7, np.flatnonzero(ahead)]]
     assert np.c_[marks["lon"], marks["lat"]] == pytest.approx(places, abs=0.05)
     assert track.waypoint_marks(None, fixes, None, None, SLOW_SPEED_MS)["label"] == ["1", "2", "3", "4"]
+    step = np.arange(20)
+    corner = {"time": 30.0 * np.arange(40), "lon": np.r_[np.full(20, 10.0), 10.0 + 0.054 * (step + 1)],
+              "lat": np.r_[0.054 * step, np.full(20, 0.054 * 19)], "alt": np.full(40, 1.0e4)}
+    asked = np.array([400.0, 569.0, 570.0, 690.0, 700.0, 900.0])
+    assert list(track.turning(asked, corner)) == [False, False, True, True, False, False]
     north, west, south, east = (float(v) for v in ifs.mars_area(planned).split("/"))
     assert all(v == round(v) for v in (north, west, south, east))
     assert 0 <= north - (planned["lat"].max() + ifs.AREA_MARGIN_DEG) < ifs.AREA_ROUND_DEG
@@ -257,12 +262,14 @@ def test_pipeline_and_levels(tmp_path, monkeypatch, capsys):
     primes = filters.leg_mean_primes(np.array([[1.0, np.nan], [3.0, np.nan], [5.0, 2.0]]),
                                      np.array([0.0, 1.0, 2.0]), np.array([2.0]))
     assert np.allclose(primes, [[-1.0, np.nan], [1.0, np.nan], [0.0, 0.0]], equal_nan=True)
-    times = 60.0 * np.arange(240)
-    sine = np.sin(2.0 * np.pi * times / 600.0)
-    column = np.stack([sine + times / 3600.0, np.where(np.arange(240) < 5, 1.0, np.nan),
-                       np.full(240, np.nan)], axis=1)
-    primes = filters.temporal_primes(column, times)
-    assert np.allclose(primes[40:-40, 0], sine[40:-40], atol=0.05) and np.isnan(primes[:, 1:]).all()
+    lat = 40.0 + 0.125 * np.arange(120)
+    sine = np.sin(2.0 * np.pi * np.arange(120) / 12.0)
+    column = np.stack([sine + 5.0, np.full(120, np.nan), sine], axis=1)
+    lon = np.full(120, 10.0)
+    lon[7] = np.nan
+    primes = filters.radius_primes(column, lon, lat)
+    assert np.allclose(primes[30:-30, 0], sine[30:-30], atol=0.3) and np.isnan(primes[:, 1]).all()
+    assert np.isnan(primes[7]).all() and np.isfinite(primes[20, 2])
     ds = ifs.open_ifs(*files).isel(time=[0], latitude=[0], longitude=[0]).copy(deep=True)
     z = np.arange(0.0, 60001.0, 1000.0)
     result = levels.on_heights(ds, levels.coefficients(), z, ("t", "p"), "geom_height")
