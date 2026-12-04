@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 import xarray as xr
 
-from allive import cli, filters, ifs, levels, maps, mars, stream, track
+from allive import cli, filters, final_t, ifs, levels, maps, mars, stream, track
 from allive.figure import spread_centres, wind_groups
 from allive.utc import time_clusters
 
@@ -188,7 +188,7 @@ def test_forecast_request(monkeypatch):
         maps.download_box("85/100/45/180", 0.25)
 
 
-def test_stream_formats():
+def test_stream_formats(tmp_path):
     """Line layouts, repeated timestamps, unterminated lines, invalid values and the flight window."""
     when = 1794289322
     meta, heights, values = stream.parse_line(line(when, 49.0, 10.2, 10000, [200, 201, 202]))
@@ -208,6 +208,26 @@ def test_stream_formats():
     parsed = {**dict.fromkeys(stream.VALID_RANGE), "T.txt": stream.parse_profiles(flight)}
     kept = stream.flight_profiles(parsed, {"time": np.array([when, when + 1000.0])})
     assert list(kept["T.txt"]["time"] - when) == [0, 7000, 14000]
+    offset, altitude = 1795046400, 50 + 100 * np.arange(6)
+    temperature = np.array([[0.0, 210.0, 211.0, 0.0, 0.0, 0.0], [np.nan, 5.0, 220.0, 221.0, 0.0, 0.0],
+                            [0.0] * 6, [230.0] * 6], dtype="float32")
+    stamp_ms = np.array([0, 60000, 7200000, 7400000], "uint32")
+    xr.Dataset({"time_offset": ("value", np.array([offset], "uint32")),
+                "temperature": (("time", "altitude"), temperature),
+                "integration_start_time": ("time", stamp_ms - 30000),
+                "integration_end_time": ("time", stamp_ms + 30000)},
+               {"time": ("time", stamp_ms),
+                "altitude": ("altitude", altitude.astype("uint32"))}).to_netcdf(tmp_path / "final.nc")
+    fixes = {"time": offset + np.array([-60.0, 0.0, 120.0]), "lon": np.array([179.0, -179.0, -177.0]),
+             "lat": np.full(3, 10.0), "alt": np.full(3, 1e4)}
+    curtain, counts = final_t.final_curtain(tmp_path / "final.nc", fixes, offset + np.array([7500.0]))
+    assert counts == {"read": 4, "turns": 0, "scans": 1}
+    assert list(curtain["time"]) == [offset, offset + 60, offset + 7200]
+    assert np.allclose(curtain["z"], altitude[:4]) and curtain["dz"] == 100.0
+    assert np.isnan(curtain["data"][:, 0]).all() and np.isnan(curtain["data"][1, 1])
+    assert np.allclose([curtain["lon"][0], curtain["lat"][0], curtain["lon"][1], curtain["lat"][1]],
+                       [-179.0, 10.0, -178.0, 10.0])
+    assert np.isnan(curtain["lon"][2]) and "2 positioned" in final_t.describe_final(curtain, counts)
 
 
 def test_wind_layout():

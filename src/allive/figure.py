@@ -96,6 +96,7 @@ FIELDS = {
     "tp": TP_SPEC,
     "tpr": {**TP_SPEC, "primes": "radius"},
     "w": {"file": "w.txt", "label": r"$\mathbf{w}$", "cbar": r"$w$ / m$\,$s$^{-1}$",
+          "offset_label": r"$\mathbf{{w}} - \mathbf{{{offset:g}}}$ m$\,$s$^{{\mathbf{{-1}}}}$",
           "cmap": WIND_CMAP, "clim": (-4.0, 4.0), "step": 2.0, "primes": False,
           "zero_line": True, "adiabat": False, "curtain": True, "contours": (0.2, "m/s (w)")},
     "u": {"file": "u.txt", "label": r"$\mathbf{u}$ / m$\,$s$^{\mathbf{-1}}$", "clim": (-100.0, 100.0),
@@ -722,6 +723,8 @@ def draw_row(panels, key, panel, view, wind):
         draw_wind_row(panels[0], wind["rows"][key], wind, spec, key == wind["legend_row"])
     draw_cursor(panels[0], view)
     label = TP_FILTERS[tp_filter_of(spec, view["tp_filter"])]["label"] if spec["primes"] else spec["label"]
+    if "offset_label" in spec and view["w_offset"]:
+        label = spec["offset_label"].format(offset=view["w_offset"])
     style.add_corner_label(panels[0], label, x=CURTAIN_LABEL_X)
     panels[0].set_ylabel("altitude / km")
     return adiabats

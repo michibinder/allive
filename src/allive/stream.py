@@ -125,6 +125,11 @@ def regrid(z_src, values, z_dst):
     return np.where(gap > 0, np.nan, out)
 
 
+def invalid_mask(values, valid):
+    """True where values are non-finite, zero or outside the valid range."""
+    return ~np.isfinite(values) | (values == 0.0) | (values < valid[0]) | (values > valid[1])
+
+
 def build_curtain(raw, valid, above_aircraft):
     """The (time, z) field of one file on a common uniform height grid."""
     if raw is None:
@@ -138,8 +143,7 @@ def build_curtain(raw, valid, above_aircraft):
     z = np.arange(0.0, max(h[-1] for h in heights) + 0.5 * dz, dz)
     data = np.full((len(heights), z.size), np.nan)
     for i, (values, z_src) in enumerate(zip(raw["values"], heights)):
-        bad = ~np.isfinite(values) | (values == 0.0) | (values < valid[0]) | (values > valid[1])
-        data[i] = regrid(z_src, np.where(bad, np.nan, values), z)
+        data[i] = regrid(z_src, np.where(invalid_mask(values, valid), np.nan, values), z)
     where = located(raw)
     return {"time": raw["time"], "lon": np.where(where, raw["lon"], np.nan),
             "lat": np.where(where, raw["lat"], np.nan), "z": z, "dz": dz, "data": data}

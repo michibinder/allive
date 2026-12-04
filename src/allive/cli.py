@@ -5,7 +5,7 @@ from xml.etree.ElementTree import ParseError
 
 from allive import ifs, maps, mars, quicklook, track
 from allive.figure import FIELDS
-from allive.filters import DEFAULT_TP_FILTER, RADIUS_CUTOFF_KM, RADIUS_HOURS, RADIUS_KM, TP_FILTERS
+from allive.filters import DEFAULT_TP_FILTER, RADIUS_HOURS, RADIUS_KM, TP_FILTERS
 from allive.stream import SOURCE_URL
 from allive.utc import iso_seconds
 
@@ -90,13 +90,17 @@ def add_plot_parser(commands):
                    help="altitude limits in km (default: {:g} {:g})".format(*quicklook.DEFAULT_ZLIM_KM))
     p.add_argument("--panels", nargs="+", choices=list(FIELDS), default=quicklook.DEFAULT_PANELS,
                    help="panel rows from top to bottom (t, tp, tpr, w, u, v; tpr is T' with the mean "
-                   f"within {RADIUS_KM:g} km and {RADIUS_HOURS:g} h removed, then high-passed in the "
-                   f"vertical at {RADIUS_CUTOFF_KM:g} km)")
+                   f"within {RADIUS_KM:g} km and {RADIUS_HOURS:g} h removed)")
     p.add_argument("--tp-filter", choices=list(TP_FILTERS), default=DEFAULT_TP_FILTER,
                    help="how T' of the tp row is computed: vertical Butterworth high-pass, the mean profile "
                    "of each leg between two waypoints removed, or the tpr filter (mean of all profiles "
-                   f"within {RADIUS_KM:g} km and {RADIUS_HOURS:g} h removed, then a vertical high-pass at "
-                   f"{RADIUS_CUTOFF_KM:g} km) (default: %(default)s)")
+                   f"within {RADIUS_KM:g} km and {RADIUS_HOURS:g} h removed) (default: %(default)s)")
+    p.add_argument("--w-offset", type=float, default=0.0, metavar="M_S",
+                   help="subtract this from the measured vertical wind, a provisional bias correction; the w "
+                   "row label then shows it (default: %(default)g)")
+    p.add_argument("--final-t", metavar="NETCDF",
+                   help="draw the temperature rows from this final temperature file instead of T.txt; "
+                   "positions, winds and the track stay from the live files")
     p.add_argument("--above-aircraft", action="store_true",
                    help="height grid starts at each profile's aircraft altitude, not at sea level")
     p.add_argument("--flight", type=readable_plan, metavar="PLAN",
@@ -144,6 +148,8 @@ def run_plot(parser, args):
         parser.error("--departure is required with --flight")
     if args.ifs_only and args.watch is not None:
         parser.error("--ifs-only draws once and cannot be combined with --watch")
+    if args.final_t and args.ifs_only:
+        parser.error("--final-t needs the measurements, so it cannot be combined with --ifs-only")
     quicklook.watch(args)
 
 
