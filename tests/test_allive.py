@@ -267,9 +267,13 @@ def test_pipeline_and_levels(tmp_path, monkeypatch, capsys):
     column = np.stack([sine + 5.0, np.full(120, np.nan), sine], axis=1)
     lon = np.full(120, 10.0)
     lon[7] = np.nan
-    primes = filters.radius_primes(column, lon, lat)
+    time_s = 60.0 * np.arange(120)
+    primes = filters.radius_primes(column, lon, lat, time_s)
     assert np.allclose(primes[30:-30, 0], sine[30:-30], atol=0.3) and np.isnan(primes[:, 1]).all()
     assert np.isnan(primes[7]).all() and np.isfinite(primes[20, 2])
+    time_s[60:] += (filters.RADIUS_HOURS + 1.0) * 3600.0
+    assert np.allclose(filters.radius_primes(column, lon, lat, time_s)[:60],
+                       filters.radius_primes(column[:60], lon[:60], lat[:60], time_s[:60]), equal_nan=True)
     ds = ifs.open_ifs(*files).isel(time=[0], latitude=[0], longitude=[0]).copy(deep=True)
     z = np.arange(0.0, 60001.0, 1000.0)
     result = levels.on_heights(ds, levels.coefficients(), z, ("t", "p"), "geom_height")

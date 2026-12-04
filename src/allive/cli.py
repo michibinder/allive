@@ -5,7 +5,7 @@ from xml.etree.ElementTree import ParseError
 
 from allive import ifs, maps, mars, quicklook, track
 from allive.figure import FIELDS
-from allive.filters import DEFAULT_TP_FILTER, RADIUS_KM, TP_FILTERS
+from allive.filters import DEFAULT_TP_FILTER, RADIUS_CUTOFF_KM, RADIUS_HOURS, RADIUS_KM, TP_FILTERS
 from allive.stream import SOURCE_URL
 from allive.utc import iso_seconds
 
@@ -90,11 +90,13 @@ def add_plot_parser(commands):
                    help="altitude limits in km (default: {:g} {:g})".format(*quicklook.DEFAULT_ZLIM_KM))
     p.add_argument("--panels", nargs="+", choices=list(FIELDS), default=quicklook.DEFAULT_PANELS,
                    help="panel rows from top to bottom (t, tp, tpr, w, u, v; tpr is T' with the mean "
-                   f"within {RADIUS_KM:g} km removed)")
+                   f"within {RADIUS_KM:g} km and {RADIUS_HOURS:g} h removed, then high-passed in the "
+                   f"vertical at {RADIUS_CUTOFF_KM:g} km)")
     p.add_argument("--tp-filter", choices=list(TP_FILTERS), default=DEFAULT_TP_FILTER,
                    help="how T' of the tp row is computed: vertical Butterworth high-pass, the mean profile "
-                   "of each leg between two waypoints removed, or the mean of all profiles within "
-                   f"{RADIUS_KM:g} km removed (default: %(default)s)")
+                   "of each leg between two waypoints removed, or the tpr filter (mean of all profiles "
+                   f"within {RADIUS_KM:g} km and {RADIUS_HOURS:g} h removed, then a vertical high-pass at "
+                   f"{RADIUS_CUTOFF_KM:g} km) (default: %(default)s)")
     p.add_argument("--above-aircraft", action="store_true",
                    help="height grid starts at each profile's aircraft altitude, not at sea level")
     p.add_argument("--flight", type=readable_plan, metavar="PLAN",
