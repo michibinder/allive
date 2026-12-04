@@ -78,13 +78,15 @@ allive maps --base 2026-11-27T12 --area 85/-50/45/30 --last-step 120
   `figures/hodographs/nawaves_hodographs_<YYYYMMDD>_<HH>/` (`..._<step>h.png`, and the MP4
   `nawaves_hodographs_<YYYYMMDD>_<HH>.mp4` beside them), and `--last-step` applies to both. Left column,
   islands: Svalbard (78.2° N, 16.0° E), Jan Mayen (71.0° N, 8.3° W), Iceland (64.8° N, 18.0° W); right column,
-  upstream of the Scandinavian mountains for westerly flow: upstream of Kiruna (68.3° N, 11.5° E),
+  upstream of the Scandinavian mountains for westerly flow: upstream Kiruna (68.3° N, 11.5° E),
   middle Norway (64.0° N, 7.0° E), Jotunheimen (61.6° N, 3.0° E). u and v of the 25 IFS pressure levels from
   1000 to 1 hPa (0.25° grid, own small MARS area, 6 extra requests per run) are averaged over all grid points
-  within 50 km of a location; the line runs from 1000 to 1 hPa, coloured by height (jet, 2.5 km bins up to
-  40 km, darker red above). Dots with the height in whole km mark the levels whose run-mean height is nearest
-  to a multiple of 2.5 km, so they are about equally spaced and stay on the same levels in every frame. All
-  panels and frames share the axes, ±80 m/s.
+  within 50 km of a location; the line runs from 1000 to 1 hPa, coloured by height (batlow reversed, 2.5 km
+  bins up to 40 km, darkest blue above). Dots with the height in whole km mark the levels whose run-mean
+  height is nearest to a multiple of 2.5 km, so they are about equally spaced and stay on the same levels in
+  every frame. All panels and frames share the axes, ±60 m/s, with dotted speed circles every 10 m/s
+  labelled in grey along the lower-left diagonal. Init and valid time (as 2026-12-04 15 UTC) sit in the
+  top-right corners of the top row.
 - `maps` draws flight-planning maps of an IFS run, one PNG per forecast step from +0 h to the first step
   of the IFS grid at or after `--last-step` (default 240 h, the whole run: 125 maps, hourly to +90 h,
   3-hourly to +144 h, 6-hourly beyond) in `figures/maps/nawaves_<YYYYMMDD>_<HH>/`

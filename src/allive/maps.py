@@ -41,9 +41,9 @@ KINDS = {
 }
 HODO_KIND = "hodo"
 HODO_LOCATIONS = (
-    ("Svalbard", 78.2, 16.0), ("upstream of Kiruna", 68.3, 11.5),
-    ("Jan Mayen", 71.0, -8.3), ("upstream of middle Norway", 64.0, 7.0),
-    ("Iceland", 64.8, -18.0), ("upstream of Jotunheimen", 61.6, 3.0),
+    ("Svalbard", 78.2, 16.0), ("upstream Kiruna", 68.3, 11.5),
+    ("Jan Mayen", 71.0, -8.3), ("upstream middle Norway", 64.0, 7.0),
+    ("Iceland", 64.8, -18.0), ("upstream Jotunheimen", 61.6, 3.0),
 )
 HODO_SELECTION = {"levelist": KINDS[HODO_KIND]["levelist"]}
 HODO_RADIUS_KM = 50.0
@@ -634,14 +634,15 @@ def draw_panel(ax, layers, i, corners, renderer):
     return artists
 
 
-def right_text(kind, base, step):
+def right_text(kind, base, step, time_format=TIME_FORMAT):
     """Text of a panel's top-right label: the run's initialisation time, the valid time of a step, or none."""
-    return {"init": f"init {base:{TIME_FORMAT}}", "valid": valid_text(base, step), None: ""}[kind]
+    texts = {"init": f"init {base:{time_format}}", "valid": valid_text(base, step, time_format), None: ""}
+    return texts[kind]
 
 
-def valid_text(base, step):
+def valid_text(base, step, time_format=TIME_FORMAT):
     """Valid time and lead time of a step of the run."""
-    return f"{base + dt.timedelta(hours=step):{TIME_FORMAT}} (+{step:03d} h)"
+    return f"{base + dt.timedelta(hours=step):{time_format}} (+{step:03d} h)"
 
 
 def map_stamp(base, area, product=MAP_PRODUCT):

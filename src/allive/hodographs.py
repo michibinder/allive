@@ -1,5 +1,6 @@
 import numpy as np
 import xarray as xr
+from cmcrameri import cm as crameri_cm
 from matplotlib import pyplot as plt
 from matplotlib.cm import ScalarMappable
 from matplotlib.collections import LineCollection
@@ -13,15 +14,17 @@ from allive.maps import (BAR_WIDTH_SHARE, CORNER_ANCHORS, CORNER_INSET_PT, DEFAU
 
 COLUMNS = 2
 ROWS = len(HODO_LOCATIONS) // COLUMNS
-FIGURE_SIZE_IN = (13.0, 18.6)
-AXIS_LIMIT = 80.0
-RING_STEP = 20.0
+FIGURE_SIZE_IN = (10.4, 14.9)
+AXIS_LIMIT = 60.0
+RING_STEP = 10.0
 TICK_STEP = 20.0
+RING_LABEL_DEG = 225.0
+TIME_FORMAT = "%Y-%m-%d %H UTC"
 HEIGHT_STEP_KM = 2.5
 HEIGHT_TOP_KM = 40.0
 HEIGHT_BINS = np.arange(0.0, HEIGHT_TOP_KM + HEIGHT_STEP_KM / 2.0, HEIGHT_STEP_KM)
 HEIGHT_TICKS = HEIGHT_BINS[::2]
-HEIGHT_CMAP = plt.get_cmap("jet", len(HEIGHT_BINS))
+HEIGHT_CMAP = crameri_cm.batlow_r.resampled(len(HEIGHT_BINS))
 HEIGHT_NORM = BoundaryNorm(HEIGHT_BINS, len(HEIGHT_BINS), extend="max")
 HEIGHT_LABEL = "height / km"
 BAR_ASPECT = 45.0
@@ -30,22 +33,26 @@ U_LABEL = r"$u$ / m$\,$s$^{-1}$"
 V_LABEL = r"$v$ / m$\,$s$^{-1}$"
 GRID_KW = {"linewidth": 0.6, "color": "0.6", "linestyle": ":", "zorder": 0.5}
 RING_KW = {**GRID_KW, "fill": False}
-LINE_KW = {"linewidth": 2.2, "zorder": 3, "capstyle": "round"}
-DOT_KW = {"s": 22, "linewidths": 0, "zorder": 4}
-POINT_LABEL_KW = {"xytext": (3.0, 3.0), "textcoords": "offset points", "fontsize": 9.0,
+RING_LABEL_KW = {"color": "0.45", "fontsize": 9.0, "ha": "center", "va": "center", "path_effects": LABEL_HALO,
+                 "zorder": 1}
+LINE_KW = {"linewidth": 3.4, "zorder": 3, "capstyle": "round"}
+DOT_KW = {"s": 42, "linewidths": 0, "zorder": 4}
+POINT_LABEL_KW = {"xytext": (4.0, 4.0), "textcoords": "offset points", "fontsize": 11.0,
                   "annotation_clip": True, "path_effects": LABEL_HALO, "zorder": 5}
 LAYOUT_PADS = {"w_pad": 0.04, "h_pad": 0.04, "wspace": 0.0, "hspace": 0.0}
 
 
 def style_axes(ax, column, bottom):
-    """Square u-v axes of half width AXIS_LIMIT with speed rings and zero lines, ticks inside the limits and
-    only on the outer sides: y left of the left column and right of the right one, x under the bottom row."""
+    """Square u-v axes of half width AXIS_LIMIT with grey-labelled speed rings and zero lines; ticks inside
+    the limits and only on the outer sides (y outside the two columns, x under the bottom row)."""
     right = column == COLUMNS - 1
     ticks = np.arange(-AXIS_LIMIT + TICK_STEP, AXIS_LIMIT, TICK_STEP)
     ax.set(xlim=(-AXIS_LIMIT, AXIS_LIMIT), ylim=(-AXIS_LIMIT, AXIS_LIMIT), xticks=ticks, yticks=ticks)
     ax.set_aspect("equal", adjustable="box")
+    direction = np.exp(1j * np.radians(RING_LABEL_DEG))
     for radius in np.arange(RING_STEP, AXIS_LIMIT * np.sqrt(2.0), RING_STEP):
         ax.add_patch(Circle((0.0, 0.0), radius, **RING_KW))
+        ax.text(radius * direction.real, radius * direction.imag, f"{radius:.0f}", **RING_LABEL_KW)
     ax.axhline(0.0, **GRID_KW)
     ax.axvline(0.0, **GRID_KW)
     ax.minorticks_off()
@@ -106,8 +113,9 @@ def build_figure(ds, base, chosen):
                                          inset_pt=CORNER_INSET_PT)]
         if row == 0:
             kind = ("init", "valid")[column]
-            labels.append(style.add_corner_label(ax, right_text(kind, base, 0), x=CORNER_ANCHORS["right"][0],
-                                                 y=CORNER_ANCHORS["right"][1], inset_pt=CORNER_INSET_PT))
+            labels.append(style.add_corner_label(ax, right_text(kind, base, 0, TIME_FORMAT),
+                                                 x=CORNER_ANCHORS["right"][0], y=CORNER_ANCHORS["right"][1],
+                                                 inset_pt=CORNER_INSET_PT))
             valid = labels[-1] if kind == "valid" else valid
         for label in labels:
             label.set_math_fontfamily(LABEL_MATH_FONT)
@@ -135,7 +143,7 @@ def draw(cfg, path):
             for i, step in enumerate(steps):
                 for k, panel in enumerate(artists):
                     update_profile(panel, *(ds[v].values[i, k] for v in ("u", "v", "height")), chosen)
-                valid.set_text(valid_text(base, int(step)))
+                valid.set_text(valid_text(base, int(step), TIME_FORMAT))
                 outputs.append(map_file(base, DEFAULT_AREA, int(step), HODO_PRODUCT))
                 figure.save_atomic(fig, outputs[-1])
         finally:
