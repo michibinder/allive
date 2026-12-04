@@ -119,20 +119,22 @@ def add_ifs_parser(commands, name, description):
 
 
 def add_maps_parser(commands):
-    """The maps subcommand: maps of T' at 1 hPa from an IFS run."""
-    p = commands.add_parser("maps", description="Maps of the IFS temperature perturbation T' at 1 hPa.")
+    """The maps subcommand: four-panel maps and wind hodographs from an IFS run."""
+    p = commands.add_parser("maps", description="Four-panel maps of an IFS run (T' at 1 and 10 hPa, 2 PVU "
+                            "height, MSLP, winds) and wind hodographs at six mountain-wave locations, each "
+                            "as PNGs and an MP4.")
     p.add_argument("--base", type=run_base, metavar="ISO",
                    help="forecast run, 00 or 12 UTC, e.g. 2026-11-27T12 (default: newest in MARS)")
     p.add_argument("--area", type=map_area, default=maps.DEFAULT_AREA, metavar="N/W/S/E",
                    help="map area in degrees (default: %(default)s)")
     p.add_argument("--last-step", type=last_step, default=maps.DEFAULT_LAST_STEP, metavar="H",
-                   help="last forecast step in hours (default: %(default)s)")
+                   help="last forecast step in hours, for maps and hodographs (default: %(default)s)")
     p.set_defaults(handler=run_maps)
 
 
 def run_maps(args):
     """Unless both netcdf files are current, download the missing GRIB files and convert them; then draw the
-    maps."""
+    maps and the hodographs."""
     maps.make(args.base or maps.newest_base(args.last_step), args.area, args.last_step)
 
 

@@ -13,6 +13,7 @@ from matplotlib.colors import LinearSegmentedColormap, from_levels_and_colors, t
 from matplotlib.path import Path as OutlinePath
 
 from allive import figure, ifs, levels, mars, paths, style
+from allive.track import GEOD
 from allive.utc import utc_now
 
 DEFAULT_AREA = "85/-50/45/30"
@@ -21,6 +22,9 @@ NAME_PREFIX = "ifs_t1hPa"
 MAP_PREFIX = "nawaves"
 CHUNK_STEPS = 24
 REQUEST_FIXED = {"type": "fc"}
+HODO_LEVELS = (1, 2, 3, 5, 7, 10, 20, 30, 50, 70, 100, 150, 200, 250, 300, 400, 500, 600, 700, 800, 850, 900,
+               925, 950, 1000)
+HODO_GRID_DEG = 0.25
 KINDS = {
     "full": {"levelist": "1", "param": "130", "grid": "0.1/0.1", "truncation": "none", "intgrid": "O1280"},
     "t63": {"levelist": "1", "param": "130", "grid": "0.1/0.1", "truncation": "63", "intgrid": "O1280"},
@@ -32,14 +36,26 @@ KINDS = {
     "uvz1": {"levelist": "1", "param": "129/131/132", "grid": "0.25/0.25"},
     "uv150": {"levelist": "150", "param": "131/132", "grid": "0.25/0.25"},
     "pv2": {"levtype": "pv", "levelist": "2000", "param": "129", "grid": "0.25/0.25"},
+    "hodo": {"levelist": "/".join(map(str, HODO_LEVELS)), "param": "129/131/132",
+             "grid": f"{HODO_GRID_DEG}/{HODO_GRID_DEG}"},
 }
+HODO_KIND = "hodo"
+HODO_LOCATIONS = (
+    ("Svalbard", 78.2, 16.0), ("upstream of Kiruna", 68.3, 11.5),
+    ("Jan Mayen", 71.0, -8.3), ("upstream of middle Norway", 64.0, 7.0),
+    ("Iceland", 64.8, -18.0), ("upstream of Jotunheimen", 61.6, 3.0),
+)
+HODO_SELECTION = {"levelist": KINDS[HODO_KIND]["levelist"]}
+HODO_RADIUS_KM = 50.0
+MAP_PRODUCT = "maps"
+HODO_PRODUCT = "hodographs"
 BOX_STEP_DEG = 0.5
 FULL_CIRCLE_DEG = 360.0
 FRAME_PAD = 0.02
 FRAME_CUTS = {DEFAULT_AREA: (49.0, 16.0)}
 MAP_PACKAGES = ("cartopy", "imageio_ffmpeg")
 DATASET_SUFFIXES = {"tp": "-tp.nc", "pl300": "-300hPa.nc", "low": "-msl850hPa.nc", "tp10": "-tp10hPa.nc",
-                    "pl1": "-1hPa.nc", "tropo": "-2pvu-150hPa.nc"}
+                    "pl1": "-1hPa.nc", "tropo": "-2pvu-150hPa.nc", HODO_KIND: "-hodographs.nc"}
 TP_LEVELS = {"tp": "1", "tp10": "10"}
 HEIGHT_WIND_LEVELS = {"pl300": "300", "pl1": "1"}
 HEIGHT_WIND_PARAMS = "129/131/132"
@@ -48,6 +64,7 @@ WIND_ATTRS = {"long_name": "wind speed", "units": "m s-1"}
 MSL_ATTRS = {"long_name": "mean sea level pressure", "units": "hPa"}
 TROPO_ATTRS = {"long_name": "height of the 2 PVU surface", "units": "km"}
 WIND_COMPONENT_ATTRS = {"units": "m s-1"}
+HEIGHT_ATTRS = {"long_name": "geopotential height", "units": "km"}
 DAM_PER_M = 0.1
 KM_PER_M = 0.001
 HPA_PER_PA = 0.01
@@ -267,15 +284,27 @@ def maps_config(base, area, last_step):
     }
 
 
+def hodograph_area():
+    """MARS area N/W/S/E text of the HODO_LOCATIONS plus HODO_RADIUS_KM (in longitude at the northernmost
+    one), rounded outward to the HODO_GRID_DEG grid."""
+    lats, lons = np.array([(lat, lon) for _, lat, lon in HODO_LOCATIONS]).T
+    margin_lat = np.degrees(HODO_RADIUS_KM / (levels.EARTH_RADIUS * KM_PER_M))
+    margin_lon = margin_lat / np.cos(np.radians(lats.max()))
+    south, north = mars.round_outward(lats.min() - margin_lat, lats.max() + margin_lat, HODO_GRID_DEG)
+    west, east = mars.round_outward(lons.min() - margin_lon, lons.max() + margin_lon, HODO_GRID_DEG)
+    return mars.area_text(north, west, south, east)
+
+
 def map_requests(cfg):
     """The (request, target) pairs of a run: per step chunk every kind of KINDS (T and T63 of 1 and 10 hPa,
     z, u, v of 1 and 300 hPa, u, v of 150 and 850 hPa, z of the 2 PVU surface, mean sea level pressure),
-    each on the box that covers the map frame."""
+    each on the box that covers the map frame, and z, u, v on 25 levels on the hodograph area."""
     stem = mars.file_stem(cfg)
     common = {**mars.request_common(cfg, "pl"), **REQUEST_FIXED}
     return [
         ({**common, **kind, "step": mars.step_list(chunk),
-          "area": download_box(cfg["area"], float(kind["grid"].split("/")[0]))},
+          "area": hodograph_area() if name == HODO_KIND
+          else download_box(cfg["area"], float(kind["grid"].split("/")[0]))},
          f"{stem}-{name}-s{a:03d}-{b:03d}.grb")
         for (a, b), chunk in zip(cfg["step_chunks"], mars.chunk_steps(cfg))
         for name, kind in KINDS.items()
@@ -298,8 +327,8 @@ def read_fields(requests, window, **keywords):
 
 
 def tidy(ds):
-    """The dataset with longitudes -180..180 and latitudes ascending, as (time, latitude, longitude)."""
-    return mars.normalize_longitude(ds).sortby("latitude").transpose("time", "latitude", "longitude")
+    """The dataset with longitudes -180..180 and latitudes ascending, as (time, ..., latitude, longitude)."""
+    return mars.normalize_longitude(ds).sortby("latitude").transpose("time", ..., "latitude", "longitude")
 
 
 def labelled(array, **attrs):
@@ -339,10 +368,35 @@ def tropopause(requests, window):
     })
 
 
+def location_masks(ds):
+    """Boolean (location, latitude, longitude) mask of the grid points of a dataset within HODO_RADIUS_KM of
+    each of the HODO_LOCATIONS (great circle)."""
+    lon, lat = np.meshgrid(ds["longitude"].values, ds["latitude"].values)
+    masks = [GEOD.inv(np.full_like(lon, place_lon), np.full_like(lat, place_lat), lon, lat)[2]
+             <= HODO_RADIUS_KM / KM_PER_M for _, place_lat, place_lon in HODO_LOCATIONS]
+    return xr.DataArray(np.array(masks), dims=("location", "latitude", "longitude"),
+                        coords={"location": [name for name, _, _ in HODO_LOCATIONS],
+                                "latitude": ds["latitude"], "longitude": ds["longitude"]})
+
+
+def hodograph_profiles(ds):
+    """Dataset of u, v (m/s) and height (km) over (time, location, level), each the mean over the grid points
+    within HODO_RADIUS_KM of a location, the levels from 1000 to 1 hPa."""
+    ds = ds.rename({"isobaricInhPa": "level"}).sortby("level", ascending=False)
+    ds = xr.Dataset({"u": ds["u"], "v": ds["v"], "height": ds["z"] / levels.GRAVITY * KM_PER_M})
+    weights = location_masks(ds).astype(float)
+    count = weights.sum(("latitude", "longitude"))
+    mean = ds.map(lambda field: xr.dot(field, weights, dim=("latitude", "longitude")) / count)
+    mean = mean.transpose("time", "location", "level")
+    return xr.Dataset({"u": labelled(mean["u"], long_name="eastward wind", **WIND_COMPONENT_ATTRS),
+                       "v": labelled(mean["v"], long_name="northward wind", **WIND_COMPONENT_ATTRS),
+                       "height": labelled(mean["height"], **HEIGHT_ATTRS)})
+
+
 def convert(cfg, requests):
     """Write every dataset of DATASET_SUFFIXES to netcdf: T - T63 of 1 and 10 hPa, geopotential height and
-    wind speed of 1 and 300 hPa, mean sea level pressure with the 850 hPa wind speed, and the 2 PVU height
-    with the 150 hPa wind."""
+    wind speed of 1 and 300 hPa, mean sea level pressure with the 850 hPa wind speed, the 2 PVU height
+    with the 150 hPa wind, and the wind and height profiles at the hodograph locations."""
     window = mars.announce_conversion(cfg)
     msl, low = xr.align(read_fields(requests, window, levtype="sfc")["msl"],
                         read_fields(requests, window, levelist="850"), join="exact")
@@ -351,9 +405,11 @@ def convert(cfg, requests):
         **{name: height_wind(requests, window, level) for name, level in HEIGHT_WIND_LEVELS.items()},
         "low": xr.Dataset({"msl": labelled(msl * HPA_PER_PA, **MSL_ATTRS), "ws": wind_speed(low)}),
         "tropo": tropopause(requests, window),
+        HODO_KIND: hodograph_profiles(tidy(read_fields(requests, window, **HODO_SELECTION))),
     }
     for name, target in dataset_files(cfg).items():
-        mars.write_netcdf(tidy(datasets[name]), target, {v: ENCODING for v in datasets[name]})
+        ds = datasets[name] if name == HODO_KIND else tidy(datasets[name])
+        mars.write_netcdf(ds, target, {v: ENCODING for v in ds})
 
 
 def dataset_current(cfg, requests):
@@ -588,16 +644,18 @@ def valid_text(base, step):
     return f"{base + dt.timedelta(hours=step):{TIME_FORMAT}} (+{step:03d} h)"
 
 
-def map_stamp(base, area):
-    """File stem shared by the maps folder and the movie of a run, with the area unless it is the default."""
+def map_stamp(base, area, product=MAP_PRODUCT):
+    """File stem shared by the folder and the movie of a product of a run, with the area unless it is the
+    default and the product name unless it is the maps."""
     suffix = "" if area == DEFAULT_AREA else "_" + area.replace("/", "_")
-    return f"{MAP_PREFIX}_{base:%Y%m%d_%H}{suffix}"
+    prefix = MAP_PREFIX if product == MAP_PRODUCT else f"{MAP_PREFIX}_{product}"
+    return f"{prefix}_{base:%Y%m%d_%H}{suffix}"
 
 
-def map_file(base, area, step):
-    """Path of the PNG of one step of a run."""
-    stamp = map_stamp(base, area)
-    return paths.figure_dir() / "maps" / stamp / f"{stamp}_{step:03d}h.png"
+def map_file(base, area, step, product=MAP_PRODUCT):
+    """Path of the PNG of one step of a product of a run."""
+    stamp = map_stamp(base, area, product)
+    return paths.figure_dir() / product / stamp / f"{stamp}_{step:03d}h.png"
 
 
 def draw_maps(cfg, datasets):
@@ -665,12 +723,17 @@ def make(base, area, last_step):
         convert(cfg, requests)
     converted = time.monotonic()
     conversion = f"conversion {converted - started:.1f} s" if converting else "netcdf current"
-    outputs = draw_maps(cfg, dataset_files(cfg))
+    from allive import hodographs
+
+    datasets = dataset_files(cfg)
+    outputs = draw_maps(cfg, datasets)
+    hodograph_outputs = hodographs.draw(cfg, datasets[HODO_KIND])
     drawn = time.monotonic()
-    movie = make_movie(outputs, outputs[0].parent / f"{map_stamp(base, area)}.mp4")
-    print(f"[done] {len(outputs)} maps and {movie.name} in {movie.parent} ({conversion}, "
-          f"drawing {drawn - converted:.1f} s, movie "
-          f"{time.monotonic() - drawn:.1f} s)")
+    movies = [make_movie(pngs, pngs[0].parent / f"{stamp}.mp4") for pngs, stamp in (
+        (outputs, map_stamp(base, area)), (hodograph_outputs, map_stamp(base, DEFAULT_AREA, HODO_PRODUCT)))]
+    print(f"[done] {len(outputs)} maps and {len(hodograph_outputs)} hodograph frames, "
+          f"{' and '.join(m.name for m in movies)} ({conversion}, drawing {drawn - converted:.1f} s, "
+          f"movies {time.monotonic() - drawn:.1f} s)")
 
 
 def newest_base(last_step):

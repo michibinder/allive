@@ -30,7 +30,8 @@ allive keeps everything except the flight plans in one directory:
 | `figures/` | the quicklooks: `allive_<plan>_<departure>.png`, without a flight plan `allive_<first profile>.png` |
 | `alima/<first profile>/` | byte-exact copy of the live files of each flight |
 | `figures/maps/nawaves_<YYYYMMDD>_<HH>/` | the maps of `allive maps`: one PNG per forecast step and one MP4 |
-| `ifs/` | IFS downloads: `ifs_<plan>_<N_W_S_E>_s<steps>_<run>-ml.nc` and `-ml-p.nc`, `ifs_t1hPa_<N_W_S_E>_<run>-tp.nc`, `-tp10hPa.nc`, `-1hPa.nc`, `-300hPa.nc`, `-msl850hPa.nc` and `-2pvu-150hPa.nc` of `allive maps`, the GRIB files, request logs |
+| `figures/hodographs/nawaves_hodographs_<YYYYMMDD>_<HH>/` | the wind hodographs of `allive maps`: one PNG per forecast step and one MP4 |
+| `ifs/` | IFS downloads: `ifs_<plan>_<N_W_S_E>_s<steps>_<run>-ml.nc` and `-ml-p.nc`, `ifs_t1hPa_<N_W_S_E>_<run>-tp.nc`, `-tp10hPa.nc`, `-1hPa.nc`, `-300hPa.nc`, `-msl850hPa.nc`, `-2pvu-150hPa.nc` and `-hodographs.nc` of `allive maps`, the GRIB files, request logs |
 
 The directory is `$ALLIVE_DATA` if that is set. Otherwise it is `data/` in this repository (for an
 install with `pip install -e`), and `~/allive-data` for any other install. To use IFS data that was
@@ -73,6 +74,17 @@ allive maps --base 2026-11-27T12 --area 85/-50/45/30 --last-step 120
 - `plan` prints the MARS requests of a flight and the time their data are released. It sends nothing.
   `download` sends the requests and converts the result. Both take `--base 2026-11-13T00` to choose
   the forecast run.
+- `maps` also draws wind hodographs of the same steps: one 3 × 2 figure per step in
+  `figures/hodographs/nawaves_hodographs_<YYYYMMDD>_<HH>/` (`..._<step>h.png`, and the MP4
+  `nawaves_hodographs_<YYYYMMDD>_<HH>.mp4` beside them), and `--last-step` applies to both. Left column,
+  islands: Svalbard (78.2° N, 16.0° E), Jan Mayen (71.0° N, 8.3° W), Iceland (64.8° N, 18.0° W); right column,
+  upstream of the Scandinavian mountains for westerly flow: upstream of Kiruna (68.3° N, 11.5° E),
+  middle Norway (64.0° N, 7.0° E), Jotunheimen (61.6° N, 3.0° E). u and v of the 25 IFS pressure levels from
+  1000 to 1 hPa (0.25° grid, own small MARS area, 6 extra requests per run) are averaged over all grid points
+  within 50 km of a location; the line runs from 1000 to 1 hPa, coloured by height (jet, 2.5 km bins up to
+  40 km, darker red above). Dots with the height in whole km mark the levels whose run-mean height is nearest
+  to a multiple of 2.5 km, so they are about equally spaced and stay on the same levels in every frame. All
+  panels and frames share the axes, ±80 m/s.
 - `maps` draws flight-planning maps of an IFS run, one PNG per forecast step from +0 h to the first step
   of the IFS grid at or after `--last-step` (default 240 h, the whole run: 125 maps, hourly to +90 h,
   3-hourly to +144 h, 6-hourly beyond) in `figures/maps/nawaves_<YYYYMMDD>_<HH>/`
@@ -267,6 +279,7 @@ Format as observed on 11 November 2026 (server address: `SOURCE_URL` in `stream.
 | `track.py` | flight plan → track, progress along the route, waypoint marks |
 | `mars.py` | MARS requests of one forecast run, download, GRIB → netCDF |
 | `maps.py` | four-panel maps (2 PVU height with 150 hPa barbs, T′ at 1 hPa, MSLP over 850 hPa wind, T′ at 10 hPa with 300 hPa overlays): requests, GRIB → netCDF, cartopy figures, MP4 |
+| `hodographs.py` | wind hodograph figures (3 × 2 locations, one PNG per step) drawn by `allive maps` |
 | `levels.py` | model levels → pressure and geometric height |
 | `ifs.py` | request for a flight, IFS curtains along the track |
 | `stream.py` | the live files: fetch, parse, archive, curtains |
