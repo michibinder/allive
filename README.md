@@ -79,14 +79,20 @@ allive maps --base 2026-11-27T12 --area 85/-50/45/30 --last-step 120
   `nawaves_hodographs_<YYYYMMDD>_<HH>.mp4` beside them), and `--last-step` applies to both. Left column,
   islands: Svalbard (78.2° N, 16.0° E), Jan Mayen (71.0° N, 8.3° W), Iceland (64.8° N, 18.0° W); right column,
   upstream of the Scandinavian mountains for westerly flow: upstream Kiruna (68.3° N, 11.5° E),
-  middle Norway (64.0° N, 7.0° E), Jotunheimen (61.6° N, 3.0° E). u and v of the 25 IFS pressure levels from
-  1000 to 1 hPa (0.25° grid, own small MARS area, 6 extra requests per run) are averaged over all grid points
-  within 50 km of a location; the line runs from 1000 to 1 hPa, coloured by height (batlow reversed, 2.5 km
-  bins up to 40 km, darkest blue above). Dots with the height in whole km mark the levels whose run-mean
-  height is nearest to a multiple of 2.5 km, so they are about equally spaced and stay on the same levels in
-  every frame. All panels and frames share the axes, ±60 m/s, with dotted speed circles every 10 m/s
-  labelled in grey along the lower-left diagonal. Init and valid time (as 2026-12-04 15 UTC) sit in the
-  top-right corners of the top row.
+  middle Norway (64.0° N, 7.0° E), Jotunheimen (61.6° N, 3.0° E). u and v of the 137 IFS model levels (0.25°
+  grid, own small MARS area) are averaged over all grid points within 50 km of a location, with heights from
+  the same recipe as the flight curtains (geopotential height above sea level, dry virtual temperature, no
+  humidity requested). Per step chunk of 24 steps, two requests: t, u, v on model levels 1 to 137 (411
+  fields per step) and the surface pressure (lnsp, 1 field per step); once per run the surface geopotential
+  from the analysis. The 125 steps of a run make 13 requests and 51 501 fields. The line runs from the
+  lowest model level (about 10 m) to the top one (about 75 km, the 0.01 hPa level, with a spacing of 20 m at
+  the ground, 280 m at 10 km, 660 m at 30 km and several km above 50 km), coloured by height (batlow
+  reversed, 5 km bins up to 80 km, ticks every 10 km, darkest blue above). Dots with the height in whole km
+  mark the levels whose run-mean height is nearest to a multiple of 5 km, so they are about equally spaced
+  and stay on the same levels in every frame. All panels and frames share the axes, ±60 m/s, with dotted
+  speed circles every 10 m/s labelled in grey along the lower-left diagonal. Init and valid time (as
+  2026-12-04 15 UTC) sit in the top-right corners of the top row.
+  The bottom-right panel carries the label "mean within 50 km radius".
 - `maps` draws flight-planning maps of an IFS run, one PNG per forecast step from +0 h to the first step
   of the IFS grid at or after `--last-step` (default 240 h, the whole run: 125 maps, hourly to +90 h,
   3-hourly to +144 h, 6-hourly beyond) in `figures/maps/nawaves_<YYYYMMDD>_<HH>/`

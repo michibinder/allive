@@ -22,9 +22,8 @@ NAME_PREFIX = "ifs_t1hPa"
 MAP_PREFIX = "nawaves"
 CHUNK_STEPS = 24
 REQUEST_FIXED = {"type": "fc"}
-HODO_LEVELS = (1, 2, 3, 5, 7, 10, 20, 30, 50, 70, 100, 150, 200, 250, 300, 400, 500, 600, 700, 800, 850, 900,
-               925, 950, 1000)
 HODO_GRID_DEG = 0.25
+HODO_ML = {"levtype": "ml", "grid": f"{HODO_GRID_DEG}/{HODO_GRID_DEG}"}
 KINDS = {
     "full": {"levelist": "1", "param": "130", "grid": "0.1/0.1", "truncation": "none", "intgrid": "O1280"},
     "t63": {"levelist": "1", "param": "130", "grid": "0.1/0.1", "truncation": "63", "intgrid": "O1280"},
@@ -36,16 +35,18 @@ KINDS = {
     "uvz1": {"levelist": "1", "param": "129/131/132", "grid": "0.25/0.25"},
     "uv150": {"levelist": "150", "param": "131/132", "grid": "0.25/0.25"},
     "pv2": {"levtype": "pv", "levelist": "2000", "param": "129", "grid": "0.25/0.25"},
-    "hodo": {"levelist": "/".join(map(str, HODO_LEVELS)), "param": "129/131/132",
-             "grid": f"{HODO_GRID_DEG}/{HODO_GRID_DEG}"},
+    "hodo_ml_tuv": {**HODO_ML, "levelist": mars.LEVELS_ML, "param": "130/131/132"},
+    "hodo_ml_lnsp": {**HODO_ML, "levelist": "1", "param": "152"},
 }
-HODO_KIND = "hodo"
+HODO_SURFACE = {**HODO_ML, "type": "an", "levelist": "1", "param": "129"}
+HODO_SURFACE_NAME = "hodo_ml_z"
+HODO_KINDS = ("hodo_ml_tuv", "hodo_ml_lnsp")
+HODO_KIND = "hodographs"
 HODO_LOCATIONS = (
     ("Svalbard", 78.2, 16.0), ("upstream Kiruna", 68.3, 11.5),
     ("Jan Mayen", 71.0, -8.3), ("upstream middle Norway", 64.0, 7.0),
     ("Iceland", 64.8, -18.0), ("upstream Jotunheimen", 61.6, 3.0),
 )
-HODO_SELECTION = {"levelist": KINDS[HODO_KIND]["levelist"]}
 HODO_RADIUS_KM = 50.0
 MAP_PRODUCT = "maps"
 HODO_PRODUCT = "hodographs"
@@ -298,17 +299,20 @@ def hodograph_area():
 def map_requests(cfg):
     """The (request, target) pairs of a run: per step chunk every kind of KINDS (T and T63 of 1 and 10 hPa,
     z, u, v of 1 and 300 hPa, u, v of 150 and 850 hPa, z of the 2 PVU surface, mean sea level pressure),
-    each on the box that covers the map frame, and z, u, v on 25 levels on the hodograph area."""
+    each on the box that covers the map frame, and t, u, v on the 137 model levels and the surface pressure on
+    the hodograph area, plus once the surface geopotential there."""
     stem = mars.file_stem(cfg)
     common = {**mars.request_common(cfg, "pl"), **REQUEST_FIXED}
-    return [
+    requests = [
         ({**common, **kind, "step": mars.step_list(chunk),
-          "area": hodograph_area() if name == HODO_KIND
+          "area": hodograph_area() if name in HODO_KINDS
           else download_box(cfg["area"], float(kind["grid"].split("/")[0]))},
          f"{stem}-{name}-s{a:03d}-{b:03d}.grb")
         for (a, b), chunk in zip(cfg["step_chunks"], mars.chunk_steps(cfg))
         for name, kind in KINDS.items()
     ]
+    surface = {**common, **HODO_SURFACE, "area": hodograph_area()}
+    return requests + [(surface, f"{stem}-{HODO_SURFACE_NAME}.grb")]
 
 
 def kind_targets(requests, **keywords):
@@ -379,33 +383,67 @@ def location_masks(ds):
                                 "latitude": ds["latitude"], "longitude": ds["longitude"]})
 
 
-def hodograph_profiles(ds):
-    """Dataset of u, v (m/s) and height (km) over (time, location, level), each the mean over the grid points
-    within HODO_RADIUS_KM of a location, the levels from 1000 to 1 hPa."""
-    ds = ds.rename({"isobaricInhPa": "level"}).sortby("level", ascending=False)
-    ds = xr.Dataset({"u": ds["u"], "v": ds["v"], "height": ds["z"] / levels.GRAVITY * KM_PER_M})
-    weights = location_masks(ds).astype(float)
-    count = weights.sum(("latitude", "longitude"))
-    mean = ds.map(lambda field: xr.dot(field, weights, dim=("latitude", "longitude")) / count)
-    mean = mean.transpose("time", "location", "level")
-    return xr.Dataset({"u": labelled(mean["u"], long_name="eastward wind", **WIND_COMPONENT_ATTRS),
-                       "v": labelled(mean["v"], long_name="northward wind", **WIND_COMPONENT_ATTRS),
-                       "height": labelled(mean["height"], **HEIGHT_ATTRS)})
+def location_boxes(masks):
+    """Per location the latitude and longitude index slices of the smallest box that holds its mask points."""
+    boxes = []
+    for mask in masks.values:
+        (rows, columns) = (np.flatnonzero(mask.any(axis=axis)) for axis in (1, 0))
+        boxes.append({name: slice(index[0], index[-1] + 1)
+                      for name, index in (("latitude", rows), ("longitude", columns))})
+    return boxes
+
+
+def box_profile(record, surface, weights, box, ml_coeff):
+    """Dataset of u, v (m/s) and height (km) over (time, level) of a valid-time record, each the weighted mean
+    within an index box (surface geopotential from its box), the levels lowest first."""
+    ds = levels.normalize(record.rename({"hybrid": "level"}).isel(**box).load())
+    ds["z"] = xr.full_like(ds["t"], np.nan)
+    ds["z"].values[:, 0] = surface.isel(**box).values
+    ds = levels.compute_z_level(ds, levels.half_level_pressure(ds, ml_coeff))
+    fields = xr.Dataset({"u": ds["u"], "v": ds["v"], "height": ds["geop_height"] * KM_PER_M})
+    mean = fields.map(lambda field: xr.dot(field, weights, dim=("latitude", "longitude")) / weights.sum())
+    return mean.isel(level=slice(None, None, -1))
+
+
+def hodograph_profiles(records, surface):
+    """Dataset of u, v (m/s) and height (km) over (time, location, level) from valid-time records of t, u, v
+    and lnsp on the model levels and the surface geopotential, each the mean over the grid points within
+    HODO_RADIUS_KM of a location; only one record and one location's index box are in memory at a time."""
+    masks = location_masks(surface)
+    boxes, ml_coeff = location_boxes(masks), levels.coefficients()
+    profiles = []
+    for record in records:
+        record = tidy(record)
+        profiles.append(xr.concat([
+            box_profile(record, surface, masks.isel(location=k, **box).astype(float), box, ml_coeff)
+            for k, box in enumerate(boxes)], dim="location"))
+    ds = xr.concat(profiles, dim="time").assign_coords(location=masks["location"])
+    ds = ds.transpose("time", "location", "level")
+    return xr.Dataset({"u": labelled(ds["u"], long_name="eastward wind", **WIND_COMPONENT_ATTRS),
+                       "v": labelled(ds["v"], long_name="northward wind", **WIND_COMPONENT_ATTRS),
+                       "height": labelled(ds["height"], **HEIGHT_ATTRS)})
+
+
+def hodograph_records(requests, window):
+    """Lazy valid-time records of the model-level t, u, v and lnsp, one chunk's GRIB files at a time."""
+    for tuv, lnsp in zip(*(kind_targets(requests, **KINDS[name]) for name in HODO_KINDS)):
+        yield from mars.valid_time_records([tuv, lnsp], window)
 
 
 def convert(cfg, requests):
     """Write every dataset of DATASET_SUFFIXES to netcdf: T - T63 of 1 and 10 hPa, geopotential height and
     wind speed of 1 and 300 hPa, mean sea level pressure with the 850 hPa wind speed, the 2 PVU height
-    with the 150 hPa wind, and the wind and height profiles at the hodograph locations."""
+    with the 150 hPa wind, and the wind and height profiles on the model levels at the hodograph locations."""
     window = mars.announce_conversion(cfg)
     msl, low = xr.align(read_fields(requests, window, levtype="sfc")["msl"],
                         read_fields(requests, window, levelist="850"), join="exact")
+    surface = tidy(read_fields(requests, window, **HODO_SURFACE)["z"]).isel(time=0, hybrid=0)
     datasets = {
         **{name: perturbation(requests, window, level) for name, level in TP_LEVELS.items()},
         **{name: height_wind(requests, window, level) for name, level in HEIGHT_WIND_LEVELS.items()},
         "low": xr.Dataset({"msl": labelled(msl * HPA_PER_PA, **MSL_ATTRS), "ws": wind_speed(low)}),
         "tropo": tropopause(requests, window),
-        HODO_KIND: hodograph_profiles(tidy(read_fields(requests, window, **HODO_SELECTION))),
+        HODO_KIND: hodograph_profiles(hodograph_records(requests, window), surface),
     }
     for name, target in dataset_files(cfg).items():
         ds = datasets[name] if name == HODO_KIND else tidy(datasets[name])

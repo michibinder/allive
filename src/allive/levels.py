@@ -114,8 +114,8 @@ def interp_ds_vertically(ds, z_new, alt_var, vars):
                       attrs=ds.attrs)
 
 
-def on_heights(ds, ml_coeff, z_new, vars, alt_var):
-    """Pressure and geometric height of one in-memory time block, interpolated to the heights z_new."""
+def half_level_pressure(ds, ml_coeff):
+    """Pressure (Pa) at the 138 half levels from the surface pressure lnsp at level index 0 of ds."""
     lnsp = ds["lnsp"][:, 0, :, :].drop_vars("level").expand_dims(dim={"level": 138}, axis=1)
     dims = np.shape(lnsp)
 
@@ -124,7 +124,12 @@ def on_heights(ds, ml_coeff, z_new, vars, alt_var):
     b = xr.DataArray(ml_coeff["b"]).rename({"dim_0": "level"})
     b = b.expand_dims(dim={"time": dims[0], "latitude": dims[2], "longitude": dims[3]}, axis=[0, 2, 3])
 
-    p_half = a + b * np.exp(lnsp.values)
+    return a + b * np.exp(lnsp.values)
+
+
+def on_heights(ds, ml_coeff, z_new, vars, alt_var):
+    """Pressure and geometric height of one in-memory time block, interpolated to the heights z_new."""
+    p_half = half_level_pressure(ds, ml_coeff)
 
     ds = compute_z_level(ds, p_half)
     ds["geom_height"] = EARTH_RADIUS * ds["geop_height"] / (EARTH_RADIUS - ds["geop_height"])

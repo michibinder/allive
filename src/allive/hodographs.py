@@ -9,8 +9,8 @@ from matplotlib.patches import Circle
 
 from allive import figure, mars, style
 from allive.maps import (BAR_WIDTH_SHARE, CORNER_ANCHORS, CORNER_INSET_PT, DEFAULT_AREA, HODO_LOCATIONS,
-                         HODO_PRODUCT, LABEL_HALO, LABEL_MATH_FONT, MAP_RC, SETTLE_PASSES, fit_width,
-                         map_file, right_text, valid_text)
+                         HODO_PRODUCT, HODO_RADIUS_KM, LABEL_HALO, LABEL_MATH_FONT, MAP_RC, SETTLE_PASSES,
+                         fit_width, map_file, right_text, valid_text)
 
 COLUMNS = 2
 ROWS = len(HODO_LOCATIONS) // COLUMNS
@@ -20,8 +20,10 @@ RING_STEP = 10.0
 TICK_STEP = 20.0
 RING_LABEL_DEG = 225.0
 TIME_FORMAT = "%Y-%m-%d %H UTC"
-HEIGHT_STEP_KM = 2.5
-HEIGHT_TOP_KM = 40.0
+MEAN_LABEL = f"mean within {HODO_RADIUS_KM:g} km radius"
+MEAN_ANCHOR = (1.0, 0.0)
+HEIGHT_STEP_KM = 5.0
+HEIGHT_TOP_KM = 80.0
 HEIGHT_BINS = np.arange(0.0, HEIGHT_TOP_KM + HEIGHT_STEP_KM / 2.0, HEIGHT_STEP_KM)
 HEIGHT_TICKS = HEIGHT_BINS[::2]
 HEIGHT_CMAP = crameri_cm.batlow_r.resampled(len(HEIGHT_BINS))
@@ -119,6 +121,8 @@ def build_figure(ds, base, chosen):
             valid = labels[-1] if kind == "valid" else valid
         for label in labels:
             label.set_math_fontfamily(LABEL_MATH_FONT)
+    style.add_corner_label(axes.ravel()[-1], MEAN_LABEL, x=MEAN_ANCHOR[0], y=MEAN_ANCHOR[1],
+                           inset_pt=CORNER_INSET_PT)
     bar = fig.colorbar(ScalarMappable(HEIGHT_NORM, HEIGHT_CMAP), ax=axes.ravel().tolist(), location="top",
                        extend="max", shrink=BAR_WIDTH_SHARE, aspect=BAR_ASPECT, pad=BAR_PAD,
                        label=HEIGHT_LABEL, ticks=HEIGHT_TICKS)

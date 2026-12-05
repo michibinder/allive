@@ -111,7 +111,8 @@ def test_flight_plan_to_track(tmp_path):
 
 def test_forecast_request(monkeypatch):
     """Steps bracket the grid, the config of a fixed track is as expected, the base follows the embargo,
-    the maps requests are eleven kinds per chunk of 24 steps, the hodograph profiles the mean within 50 km."""
+    the maps requests are twelve kinds per chunk of 24 steps and one surface field, the hodograph profiles
+    the mean within 50 km over the model levels."""
     assert ifs.forecast_steps(5, 7) == [5, 6, 7]
     assert ifs.forecast_steps(89, 91) == [89, 90, 93]
     assert ifs.forecast_steps(145, 146) == [144, 150]
@@ -143,7 +144,7 @@ def test_forecast_request(monkeypatch):
             cli.last_step(bad)
     pytest.importorskip("cartopy")
     requests = maps.map_requests(map_cfg)
-    assert len(requests) == 66
+    assert len(requests) == 73
     common = {"class": "od", "stream": "oper", "expver": "1", "type": "fc", "date": "2026-11-28",
               "time": "12", "levtype": "pl", "area": "86.5/-93/40.5/70"}
     steps = "24/25/26/27/28/29/30/31/32/33/34/35/36/37/38/39/40/41/42/43/44/45/46/47"
@@ -162,28 +163,34 @@ def test_forecast_request(monkeypatch):
         "uvz1": {"levelist": "1", "param": "129/131/132", "grid": "0.25/0.25"},
         "uv150": {"levelist": "150", "param": "131/132", "grid": "0.25/0.25"},
         "pv2": {"levtype": "pv", "levelist": "2000", "param": "129", "grid": "0.25/0.25"},
-        "hodo": {"levelist": "1/2/3/5/7/10/20/30/50/70/100/150/200/250/300/400/500/600/700/800/850/900/925/"
-                             "950/1000", "param": "129/131/132", "grid": "0.25/0.25",
-                 "area": "78.75/-20.25/61/18.25"},
+        "hodo_ml_tuv": {"levtype": "ml", "levelist": "1/to/137", "param": "130/131/132", "grid": "0.25/0.25",
+                        "area": "78.75/-20.25/61/18.25"},
+        "hodo_ml_lnsp": {"levtype": "ml", "levelist": "1", "param": "152", "grid": "0.25/0.25",
+                         "area": "78.75/-20.25/61/18.25"},
     }
-    for (req, target), (kind, keywords) in zip(requests[11:22], expected.items(), strict=True):
+    for (req, target), (kind, keywords) in zip(requests[12:24], expected.items(), strict=True):
         assert req == {**common, **keywords, "step": steps}
         assert target.endswith(f"/ifs_t1hPa_85_-50_45_30_26112812-{kind}-s024-047.grb")
     assert maps.download_box("90/-180/60/180", 0.25) == "90/-180/48/179.75"
-    lat, lon, level = np.arange(63.0, 66.01, 0.25), np.arange(-20.0, -15.99, 0.25), np.array([1000, 500])
-    field = np.broadcast_to(lat[:, None] + 0 * lon, (1, 2, lat.size, lon.size)).copy()
-    field[0, 0, 0, 0] = 1000.0
-    raw = xr.Dataset({name: (("time", "isobaricInhPa", "latitude", "longitude"), field + shift)
-                      for name, shift in (("u", 0.0), ("v", 1.0), ("z", 0.0))},
-                     coords={"time": [np.datetime64("2026-12-04T00")], "isobaricInhPa": level,
-                             "latitude": lat, "longitude": lon})
-    profiles = maps.hodograph_profiles(raw)
-    assert profiles["u"].dims == ("time", "location", "level") and list(profiles["level"]) == [1000, 500]
-    assert float(profiles["u"].sel(location="Iceland")[0, 0]) == pytest.approx(64.8, abs=0.1)
-    assert float(profiles["v"].sel(location="Iceland")[0, 1]) == pytest.approx(65.8, abs=0.1)
-    height = float(profiles["height"].sel(location="Iceland")[0, 0])
-    assert height == pytest.approx(64.8 / 9.80665 / 1000.0, abs=2e-5)
-    assert bool(profiles["u"].sel(location="Svalbard").isnull().all())
+    surface_request, surface_target = requests[-1]
+    assert surface_request["type"] == "an" and "step" not in surface_request
+    assert surface_target.endswith("/ifs_t1hPa_85_-50_45_30_26112812-hodo_ml_z.grb")
+    assert mars.expected_fields(requests[10][0]) == 24 * 3 * 137
+    lat, lon = np.arange(61.0, 78.76, 0.25), np.arange(-20.25, 18.26, 0.25)
+    dims = ("time", "hybrid", "latitude", "longitude")
+    ones = np.ones((1, 137, lat.size, lon.size), dtype=np.float32)
+    record = xr.Dataset({"t": (dims, 250.0 * ones), "u": (dims, ones * lat[:, None]),
+                         "v": (dims, 2.0 * ones), "lnsp": (dims, np.log(1e5) * ones)},
+                        coords={"time": [np.datetime64("2026-12-04T00")], "hybrid": np.arange(1.0, 138.0),
+                                "latitude": lat, "longitude": lon})
+    surface = xr.DataArray(np.zeros((lat.size, lon.size)), dims=dims[2:],
+                           coords={"latitude": lat, "longitude": lon})
+    profiles = maps.hodograph_profiles([record], surface)
+    assert profiles["u"].dims == ("time", "location", "level") and profiles["level"][0] == 137
+    iceland = profiles.sel(location="Iceland").isel(time=0)
+    assert float(iceland["u"][0]) == pytest.approx(64.8, abs=0.1) and float(iceland["v"][0]) == 2.0
+    assert 0.0 < float(iceland["height"][0]) < 0.05 and float(iceland["height"][-1]) > 60.0
+    assert bool((iceland["height"].diff("level") > 0).all())
     with pytest.raises(SystemExit):
         maps.download_box("85/100/45/180", 0.25)
 

@@ -247,7 +247,7 @@ def valid_time_records(gribs, window):
     for path in gribs:
         for record in hourly_records(path, window):
             by_time.setdefault(record["time"].item(), []).append(record)
-    return [xr.merge(by_time[t], combine_attrs="override") for t in sorted(by_time)]
+    return [xr.merge(by_time[t], join="outer", combine_attrs="override") for t in sorted(by_time)]
 
 
 def merged_records(gribs, start, end):
